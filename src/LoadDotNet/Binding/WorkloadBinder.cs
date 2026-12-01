@@ -43,14 +43,31 @@ internal static class WorkloadBinder
         il.Emit(OpCodes.Castclass, runnableType);
     }
 
-    /// <summary>BenchmarkDotNet 0.15 keeps the value of [Arguments] parameter i in the runnable's field <c>__argField{i}</c>.</summary>
+    /// <summary>
+    /// BenchmarkDotNet 0.15 keeps the value of [Arguments] parameter i in the runnable's field <c>__argField{i}</c>.
+    /// A stack-only parameter cannot be a field, so it keeps the value it converts from (an array for a span, a
+    /// string for a <c>ReadOnlySpan&lt;char&gt;</c>), and the conversion runs at each call, as in BenchmarkDotNet's own code.
+    /// </summary>
     private static void EmitArgument(ILGenerator il, Type runnableType, ParameterInfo parameter)
     {
         var field = runnableType.GetField($"__argField{parameter.Position}", AnyMember)
             ?? throw new NotSupportedException($"BenchmarkDotNet's argument field {parameter.Position} was not found on {runnableType.Name}.");
         EmitRunnable(il, runnableType);
-        il.Emit(parameter.ParameterType.IsByRef ? OpCodes.Ldflda : OpCodes.Ldfld, field);
+        if (parameter.ParameterType.IsByRef)
+        {
+            il.Emit(OpCodes.Ldflda, field);
+            return;
+        }
+        il.Emit(OpCodes.Ldfld, field);
+        if (field.FieldType != parameter.ParameterType) il.Emit(OpCodes.Call, ImplicitConversion(field.FieldType, parameter.ParameterType));
     }
+
+    private static MethodInfo ImplicitConversion(Type from, Type to) =>
+        new[] { to, from }
+            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            .FirstOrDefault(method => method.Name == "op_Implicit" && method.ReturnType == to
+                && method.GetParameters() is [var source] && source.ParameterType == from)
+        ?? throw new NotSupportedException($"LoadDotNet cannot pass BenchmarkDotNet's {from} argument to a {to} parameter.");
 
     private static ReturnShape Classify(Type returnType) =>
         ReturnShape.All.FirstOrDefault(shape => shape.Matches(returnType))

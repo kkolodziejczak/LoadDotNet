@@ -9,6 +9,7 @@ using LoadDotNet.Core.Reporting;
 using LoadDotNet.Core.Running;
 using LoadDotNet.Core.Workloads;
 using LoadDotNet.Transport;
+using LoadDotNet.Validation;
 using Perfolizer.Mathematics.OutlierDetection;
 
 namespace LoadDotNet.Engine;
@@ -76,6 +77,11 @@ internal sealed class LoadEngine(EngineParameters parameters) : IEngine
             Host.SendError($"LoadDotNet: {problem}");
             return NoResults;
         }
+        if (IterationHooks.AreUsedBy(parameters))
+        {
+            Host.SendError($"LoadDotNet: this benchmark {IterationHooks.Problem}");
+            return NoResults;
+        }
         var workload = WorkloadBinder.Bind(parameters.WorkloadActionNoUnroll.Target!);
         Host.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"// LoadDotNet: {settings.Workers} workers, {settings.WarmupSeconds} s warmup, {settings.DurationSeconds} s measured"));
@@ -92,23 +98,18 @@ internal sealed class LoadEngine(EngineParameters parameters) : IEngine
 
     private RunResults MeasuredPhase(Workload workload, LoadProfile profile)
     {
-        var phase = new LoadPhase(workload, profile); // allocates every worker's state before the snapshots below
-        Host.BeforeMainRun();
-        var gcBefore = GcStats.ReadInitial();
-        var threadingBefore = ThreadingStats.ReadInitial();
-        var result = phase.Run();
-        var threadingAfter = ThreadingStats.ReadFinal();
-        var gcAfter = GcStats.ReadFinal();
-        Host.AfterMainRun();
+        var window = new MeasuredWindow(Host);
+        var result = new LoadPhase(workload, profile, observer: window).Run();
 
-        Abandoned(result, "measured phase");
+        // The calls left out are the slowest ones: a partial result would look better than the truth.
+        if (Abandoned(result, "measured phase")) return NoResults;
         ReportNoSuccess(result);
         ProcessChannel.WriteReport(LoadReport.From(result, OperationsPerInvoke));
         var operations = Math.Max(result.Operations * OperationsPerInvoke, 1);
-        return new RunResults(Measurements.PerSecond(result, OperationsPerInvoke), OutlierMode.DontRemove,
-            parameters.MeasureExtraStats ? (gcAfter - gcBefore).WithTotalOperations(operations) : GcStats.Empty,
-            parameters.MeasureExtraStats ? Measurements.Threading(threadingBefore, threadingAfter, operations) : ThreadingStats.Empty,
-            exceptionFrequency: 0);
+        return new RunResults(Measurements.Of(result, OperationsPerInvoke), OutlierMode.DontRemove,
+            parameters.MeasureExtraStats ? window.Gc(operations) : GcStats.Empty,
+            parameters.MeasureExtraStats ? window.Threading(operations) : ThreadingStats.Empty,
+            Measurements.ExceptionFrequency(result, OperationsPerInvoke));
     }
 
     /// <summary>
@@ -128,7 +129,7 @@ internal sealed class LoadEngine(EngineParameters parameters) : IEngine
         if (result.AbandonedWorkers == 0) return false;
         _workersAbandoned = true;
         Host.SendError(string.Create(CultureInfo.InvariantCulture,
-            $"// LoadDotNet: {result.AbandonedWorkers} workers were still inside a call when the {phase}'s drain timeout ran out."));
+            $"LoadDotNet: {result.AbandonedWorkers} workers were still inside a call when the {phase}'s drain timeout ran out; the case has no result."));
         return true;
     }
 }

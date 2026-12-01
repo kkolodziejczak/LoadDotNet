@@ -49,8 +49,11 @@ LoadDotNet.Core.Reporting.MetricUnit
 LoadDotNet.Core.Reporting.MetricUnit.Count = 0 -> LoadDotNet.Core.Reporting.MetricUnit
 LoadDotNet.Core.Reporting.MetricUnit.Nanoseconds = 2 -> LoadDotNet.Core.Reporting.MetricUnit
 LoadDotNet.Core.Reporting.MetricUnit.PerSecond = 1 -> LoadDotNet.Core.Reporting.MetricUnit
+LoadDotNet.Core.Running.ILoadPhaseObserver
+LoadDotNet.Core.Running.ILoadPhaseObserver.WindowClosed() -> void
+LoadDotNet.Core.Running.ILoadPhaseObserver.WindowOpening() -> void
 LoadDotNet.Core.Running.LoadPhase
-LoadDotNet.Core.Running.LoadPhase.LoadPhase(LoadDotNet.Core.Workloads.Workload! workload, LoadDotNet.Core.Running.LoadProfile! profile, System.TimeProvider? time = null) -> void
+LoadDotNet.Core.Running.LoadPhase.LoadPhase(LoadDotNet.Core.Workloads.Workload! workload, LoadDotNet.Core.Running.LoadProfile! profile, System.TimeProvider? time = null, LoadDotNet.Core.Running.ILoadPhaseObserver? observer = null) -> void
 LoadDotNet.Core.Running.LoadPhase.Run(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> LoadDotNet.Core.Running.LoadPhaseResult!
 LoadDotNet.Core.Running.LoadPhaseResult
 LoadDotNet.Core.Running.LoadPhaseResult.AbandonedWorkers.get -> int

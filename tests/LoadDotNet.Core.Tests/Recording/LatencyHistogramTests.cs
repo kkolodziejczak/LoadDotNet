@@ -7,7 +7,8 @@ public class LatencyHistogramTests
 {
     // Small values (exact buckets and the first rows) as often as large ones.
     private static readonly Gen<long[]> Latencies = Gen.OneOf(Gen.Long[0, 300], Gen.Long[0, 1L << 40]).Array[1, 2_000];
-    private static readonly double[] Percentiles = [0.1, 1, 25, 50, 90, 99, 99.9, 100];
+    // In tenths of a percent, so the expected rank is computed with integers, independently of the code under test.
+    private static readonly int[] PerMille = [1, 10, 70, 250, 500, 900, 990, 999, 1000];
 
     [Fact]
     public void A_percentile_is_never_below_the_exact_value_and_less_than_one_128th_above_it() =>
@@ -15,10 +16,10 @@ public class LatencyHistogramTests
         {
             var histogram = Recorded(values);
             Array.Sort(values);
-            return Percentiles.All(p =>
+            return PerMille.All(perMille =>
             {
-                var exact = values[NearestRank(p, values.Length) - 1];
-                var reported = histogram.ValueAtPercentile(p);
+                var exact = values[NearestRank(perMille, values.Length) - 1];
+                var reported = histogram.ValueAtPercentile(perMille / 10.0);
                 return reported >= exact && reported <= exact + (exact / 128);
             });
         });
@@ -36,12 +37,22 @@ public class LatencyHistogramTests
         Gen.Select(Latencies, Latencies).Sample((first, second) =>
         {
             var merged = Recorded(first);
-            merged.Add(Recorded(second));
+            var added = Recorded(second);
+            merged.Add(added);
             var single = Recorded([.. first, .. second]);
             return merged.Count == single.Count
                 && merged.Max == single.Max
-                && Percentiles.All(p => merged.ValueAtPercentile(p) == single.ValueAtPercentile(p));
+                && PerMille.All(perMille => merged.ValueAtPercentile(perMille / 10.0) == single.ValueAtPercentile(perMille / 10.0))
+                && added.Count == second.Length && added.ValueAtPercentile(100) == second.Max();
         });
+
+    [Fact]
+    public void A_percentile_that_falls_exactly_on_a_value_reports_that_value()
+    {
+        var histogram = Recorded([.. Enumerable.Repeat(1L, 7), .. Enumerable.Repeat(100L, 93)]);
+
+        Assert.Equal(1, histogram.ValueAtPercentile(7));
+    }
 
     [Fact]
     public void An_empty_histogram_reports_zero()
@@ -85,5 +96,5 @@ public class LatencyHistogramTests
         return histogram;
     }
 
-    private static int NearestRank(double percentile, int count) => Math.Max(1, (int)Math.Ceiling(percentile / 100 * count));
+    private static int NearestRank(int perMille, int count) => Math.Max(1, (int)(((long)perMille * count + 999) / 1000));
 }

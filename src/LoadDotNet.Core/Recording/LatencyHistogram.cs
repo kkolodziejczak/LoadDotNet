@@ -56,7 +56,8 @@ public sealed class LatencyHistogram
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(percentile);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(percentile, 100);
         if (Count == 0) return 0;
-        var rank = Math.Max(1, (long)Math.Ceiling(percentile / 100 * Count));
+        // Decimal, not double: 7 % of 100 must be rank 7, and in doubles it comes out as 7.000000000000001.
+        var rank = Math.Max(1, (long)Math.Ceiling((decimal)percentile * Count / 100));
         var (row, column) = BucketOfRank(rank);
         return Math.Min(UpperBound(row, column), Max);
     }

@@ -30,7 +30,7 @@ internal static class ProcessChannel
     {
         settings = null;
         var json = Environment.GetEnvironmentVariable(SettingsVariable);
-        problem = $"{SettingsVariable} is not set: the job was not created by [LoadTest], or the benchmark ran in-process.";
+        problem = $"{SettingsVariable} is not set: the job was not created by [LoadTest], or it ran in-process or in more than one launch.";
         if (string.IsNullOrWhiteSpace(json)) return false;
         try
         {

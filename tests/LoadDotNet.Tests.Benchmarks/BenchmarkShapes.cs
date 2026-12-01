@@ -25,6 +25,10 @@ public class BenchmarkShapes
     public int TakesArguments(int value) => value == 7 ? value : throw new InvalidOperationException($"[Arguments] gave {value}.");
 
     [Benchmark]
+    [Arguments(new byte[] { 1, 2, 3 })]
+    public int TakesASpan(ReadOnlySpan<byte> bytes) => bytes.Length == 3 ? bytes[2] : throw new InvalidOperationException($"The span has {bytes.Length} bytes.");
+
+    [Benchmark]
     public async Task<int> AwaitsTask()
     {
         await Task.Yield();

@@ -8,7 +8,7 @@ public class LoadTestTests(BenchmarkRun run)
 {
     public static TheoryData<string> LoadedMethods =>
     [
-        "Sum", "UsesParamsAndSetup", "TakesArguments", "AwaitsTask", "CompletesSynchronously", "Call",
+        "Sum", "UsesParamsAndSetup", "TakesArguments", "TakesASpan", "AwaitsTask", "CompletesSynchronously", "Call", "FailsLater",
     ];
 
     [Theory]
@@ -35,6 +35,7 @@ public class LoadTestTests(BenchmarkRun run)
     [Theory]
     [InlineData("UsesParamsAndSetup")]
     [InlineData("TakesArguments")]
+    [InlineData("TakesASpan")]
     [InlineData("AwaitsTask")]
     [InlineData("CompletesSynchronously")]
     public void The_method_runs_as_BenchmarkDotNet_set_it_up(string method) =>
@@ -57,6 +58,48 @@ public class LoadTestTests(BenchmarkRun run)
         // Each call spins 1 ms on one of 2 workers: the latency is 1 ms, the time between calls 0.5 ms.
         Assert.InRange(report.ResultStatistics!.Mean, 0.9e6, 3e6);
     }
+
+    [Fact]
+    public void Mean_weighs_every_call_the_same_however_many_calls_a_second_had()
+    {
+        var report = run.Load("FastThenSlow");
+
+        // About 10,000 calls of 0.1 ms and 100 of 10 ms: 0.2 ms per call, not the 5 ms mean of the two seconds.
+        Assert.InRange(report.ResultStatistics!.Mean, 0.1e6, 0.6e6);
+    }
+
+    [Fact]
+    public void An_async_call_that_fails_after_awaiting_counts_as_an_error()
+    {
+        var metrics = run.Load("FailsLater").Metrics;
+        var operations = Value(metrics, "OpsPerSecond") * 1; // the window is 1 s
+
+        Assert.InRange(Value(metrics, "Errors"), (operations / 2) - 1, (operations / 2) + 1);
+    }
+
+    [Fact]
+    public void A_worker_stuck_in_a_call_fails_the_case_instead_of_leaving_out_its_slowest_call()
+    {
+        var report = run.Load("HangsOnce");
+
+        Assert.False(report.Success);
+        Assert.Contains("1 workers were still inside a call when the measured phase's drain timeout ran out", run.Log, StringComparison.Ordinal);
+        Assert.Contains("[GlobalCleanup] skipped", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Iteration_setup_is_rejected_before_the_run_and_the_case_fails()
+    {
+        var report = run.Load("NeedsIterationSetup");
+
+        Assert.False(report.Success);
+        Assert.Matches(@"LoadDotNet: UsesIterationSetup\.NeedsIterationSetup: .* has \[IterationSetup\]", run.Log);
+        Assert.Contains("LoadDotNet: this benchmark has [IterationSetup]", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_load_job_is_named_after_its_workers_and_every_setting_changed_from_its_default() =>
+        Assert.Equal("Load-2w-1s-0.2s-warmup", run.Load("Call").BenchmarkCase.Job.ResolvedId);
 
     [Fact]
     public void A_load_test_where_every_call_fails_is_reported_as_failed_with_the_count()

@@ -10,6 +10,7 @@ using BenchmarkDotNet.Validators;
 using LoadDotNet.Core.Reporting;
 using LoadDotNet.Engine;
 using LoadDotNet.Transport;
+using LoadDotNet.Validation;
 
 namespace LoadDotNet.Reporting;
 
@@ -57,11 +58,15 @@ internal sealed class LoadDiagnoser : IDiagnoser
             .ToArray();
     }
 
+    /// <summary>Called once at the end of the run: drops the reports of cases that failed and were never asked for results.</summary>
     public void DisplayResults(ILogger logger)
     {
+        _pendingReports.Clear();
+        _reports.Clear();
     }
 
-    public IEnumerable<ValidationError> Validate(ValidationParameters validationParameters) => [];
+    public IEnumerable<ValidationError> Validate(ValidationParameters validationParameters) =>
+        LoadCaseRules.Check(validationParameters.Benchmarks.Where(IsLoadCase));
 
     private void OpenChannel(DiagnoserActionParameters parameters)
     {

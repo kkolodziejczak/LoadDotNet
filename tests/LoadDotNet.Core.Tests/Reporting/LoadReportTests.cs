@@ -24,6 +24,18 @@ public class LoadReportTests
         Assert.Equal(40_000, report.Metrics["LoadDotNet.OpsPerSecond"]);
     }
 
+    [Fact]
+    public void Ops_per_second_is_over_the_window_not_over_the_time_the_last_call_took_to_finish()
+    {
+        var time = new ManualTime();
+        var slowCalls = new Calls(time).Taking(TimeSpan.FromMilliseconds(300)); // start at 0, 0.3, 0.6 and 0.9 s; the last ends at 1.2 s
+        var result = new LoadPhase(slowCalls, new LoadProfile(1, TimeSpan.FromSeconds(1)), time).Run(TestContext.Current.CancellationToken);
+
+        var report = LoadReport.From(result, operationsPerInvoke: 1);
+
+        Assert.Equal(4, report.Metrics["LoadDotNet.OpsPerSecond"]);
+    }
+
     [Theory]
     [InlineData("LoadDotNet.P50")]
     [InlineData("LoadDotNet.P90")]

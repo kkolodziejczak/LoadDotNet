@@ -48,7 +48,7 @@ internal static class BenchmarkMethodLocator
         {
             return module.ResolveMethod(token);
         }
-        catch (ArgumentException)
+        catch (Exception exception) when (exception is ArgumentException or BadImageFormatException)
         {
             return null; // the byte was an operand, not an opcode
         }

@@ -8,19 +8,21 @@ namespace LoadDotNet.Engine;
 internal static class Measurements
 {
     /// <summary>
-    /// One measurement per second of the window: the successful operations of that second and the sum of their
-    /// latency. BenchmarkDotNet's Mean is then the mean latency of one operation under load, so its Ratio against a
-    /// micro job is the slowdown under load, and its measurements exporter holds the per-second timeline.
-    /// Seconds without a successful call are left out.
+    /// One measurement for the whole window: the successful operations and the sum of their latency. BenchmarkDotNet's
+    /// Mean is then the mean latency of one operation under load, so its Ratio against a micro job is the slowdown under
+    /// load. One measurement, not one per second: BenchmarkDotNet averages measurements with equal weight, which would
+    /// let a second with few calls count as much as a second with many. Empty when no call succeeded.
     /// </summary>
-    public static IReadOnlyList<Measurement> PerSecond(LoadPhaseResult result, long operationsPerInvoke) =>
-        result.Timeline
-            .Select((second, index) => (Second: second, Index: index))
-            .Where(entry => entry.Second.Successes > 0)
-            .Select(entry => new Measurement(0, IterationMode.Workload, IterationStage.Actual, entry.Index + 1,
-                entry.Second.Successes * operationsPerInvoke, entry.Second.SuccessLatencyNanoseconds))
-            .ToArray();
+    public static IReadOnlyList<Measurement> Of(LoadPhaseResult result, long operationsPerInvoke)
+    {
+        var successes = result.Timeline.Sum(second => second.Successes);
+        var latency = result.Timeline.Sum(second => second.SuccessLatencyNanoseconds);
+        return successes == 0
+            ? []
+            : [new Measurement(0, IterationMode.Workload, IterationStage.Actual, 1, successes * operationsPerInvoke, latency)];
+    }
 
-    public static ThreadingStats Threading(ThreadingStats before, ThreadingStats after, long operations) =>
-        new(after.CompletedWorkItemCount - before.CompletedWorkItemCount, after.LockContentionCount - before.LockContentionCount, operations);
+    /// <summary>Failed calls per operation: what BenchmarkDotNet's exception diagnoser shows.</summary>
+    public static double ExceptionFrequency(LoadPhaseResult result, long operationsPerInvoke) =>
+        result.Operations == 0 ? 0 : (double)result.Errors / (result.Operations * operationsPerInvoke);
 }

@@ -79,12 +79,13 @@ public class LoadPhaseTests
     {
         var threads = new ConcurrentDictionary<int, bool>();
         using var allEntered = new CountdownEvent(4);
+        var ranTogether = true;
         var workload = new Workload.Sync(() =>
         {
             if (threads.TryAdd(Environment.CurrentManagedThreadId, Thread.CurrentThread.IsThreadPoolThread))
             {
                 allEntered.Signal();
-                allEntered.Wait(TestContext.Current.CancellationToken); // no worker spends the window before all have started
+                ranTogether &= allEntered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken); // all 4 run at once
             }
             _time.Advance(HundredMicroseconds);
         });
@@ -92,8 +93,52 @@ public class LoadPhaseTests
         Run(workload, workers: 4);
 
         Assert.Equal(4, threads.Count);
+        Assert.True(ranTogether);
         Assert.DoesNotContain(true, threads.Values);
     }
+
+    [Fact]
+    public void Async_workers_call_concurrently()
+    {
+        var entered = 0;
+        var allEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var workload = new Workload.Async(async () =>
+        {
+            if (Interlocked.Increment(ref entered) == 4) allEntered.SetResult();
+            await allEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken); // only if all 4 are in a call at once
+            _time.Advance(HundredMicroseconds);
+        });
+
+        var result = Run(workload, workers: 4);
+
+        Assert.True(result.Operations >= 4);
+        Assert.Equal(0, result.Errors);
+    }
+
+    [Fact]
+    public void A_window_of_a_second_and_a_half_ends_halfway_through_its_second_second()
+    {
+        var result = Run(new Calls(_time).Taking(HundredMicroseconds), seconds: 1.5);
+
+        Assert.Equal([10_000, 5_000], result.Timeline.Select(second => second.Operations));
+    }
+
+    [Fact]
+    public void The_observer_sees_the_window_open_before_the_first_call_and_close_after_the_last()
+    {
+        var calls = new Calls(_time);
+        var observer = new CallCountAtWindowEdges(calls);
+        var phase = new LoadPhase(calls.Taking(HundredMicroseconds), new LoadProfile(3, TimeSpan.FromSeconds(1)), _time, observer);
+
+        var result = phase.Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, observer.AtOpening);
+        Assert.Equal(result.Operations, observer.AtClosing);
+    }
+
+    [Fact]
+    public void Calls_still_running_get_ten_seconds_to_finish_by_default() =>
+        Assert.Equal(TimeSpan.FromSeconds(10), new LoadProfile(1, TimeSpan.FromSeconds(1)).DrainTimeout);
 
     [Fact]
     public void Worker_threads_never_keep_the_process_alive_and_are_named_for_profilers()
@@ -206,6 +251,17 @@ public class LoadPhaseTests
     private LoadPhaseResult Run(Workload workload, int workers = 1, double seconds = 1, CancellationToken? cancellationToken = null) =>
         new LoadPhase(workload, new LoadProfile(workers, TimeSpan.FromSeconds(seconds)), _time)
             .Run(cancellationToken ?? TestContext.Current.CancellationToken);
+
+    private sealed class CallCountAtWindowEdges(Calls calls) : ILoadPhaseObserver
+    {
+        public long AtOpening { get; private set; } = -1;
+
+        public long AtClosing { get; private set; } = -1;
+
+        public void WindowOpening() => AtOpening = calls.Count;
+
+        public void WindowClosed() => AtClosing = calls.Count;
+    }
 
     private static void AssertErrorsCountedNotTimed(Calls calls, LoadPhaseResult result)
     {

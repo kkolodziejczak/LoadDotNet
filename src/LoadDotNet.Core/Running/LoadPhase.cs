@@ -1,17 +1,19 @@
+using System.Runtime.ExceptionServices;
 using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Workloads;
 
 namespace LoadDotNet.Core.Running;
 
 /// <summary>
-/// One measured window of load. The constructor allocates every worker's state, so a memory snapshot taken
-/// between construction and <see cref="Run"/> sees only the code under load and the recording loop.
+/// One measured window of load. The constructor allocates every worker's state, and the window opens only once
+/// every worker has started, so the window holds nothing but the calls under load and their recording.
 /// </summary>
 public sealed class LoadPhase
 {
     private readonly Workload _workload;
     private readonly LoadProfile _profile;
     private readonly TimeProvider _time;
+    private readonly ILoadPhaseObserver _observer;
     private readonly WorkerRecorder[] _recorders;
     private readonly double _nanosecondsPerTick;
     private int _started;
@@ -19,22 +21,24 @@ public sealed class LoadPhase
     /// <summary>Prepares a phase.</summary>
     /// <param name="workload">The call to put under load.</param>
     /// <param name="profile">How many workers call it, and for how long.</param>
-    /// <param name="time">Source of timestamps and timers; <see cref="TimeProvider.System"/> when omitted.</param>
-    public LoadPhase(Workload workload, LoadProfile profile, TimeProvider? time = null)
+    /// <param name="time">Source of the timestamps calls are measured with; <see cref="TimeProvider.System"/> when omitted.</param>
+    /// <param name="observer">Told when the window opens and closes; nobody when omitted.</param>
+    public LoadPhase(Workload workload, LoadProfile profile, TimeProvider? time = null, ILoadPhaseObserver? observer = null)
     {
         ArgumentNullException.ThrowIfNull(workload);
         ArgumentNullException.ThrowIfNull(profile);
         _workload = workload;
         _profile = profile;
         _time = time ?? TimeProvider.System;
+        _observer = observer ?? NoObserver.Instance;
         _nanosecondsPerTick = 1e9 / _time.TimestampFrequency;
         var seconds = (int)Math.Ceiling(profile.Duration.TotalSeconds);
         _recorders = Enumerable.Range(0, profile.Workers).Select(_ => new WorkerRecorder(seconds, _time.TimestampFrequency)).ToArray();
     }
 
     /// <summary>
-    /// Runs the phase and waits for it: the window, then up to <see cref="LoadProfile.DrainTimeout"/> for calls
-    /// still running. A phase runs once.
+    /// Starts every worker, opens the window once all have started, then waits for the window and up to
+    /// <see cref="LoadProfile.DrainTimeout"/> of real time for calls still running. A phase runs once.
     /// </summary>
     /// <param name="cancellationToken">Stops every worker before its next call.</param>
     public LoadPhaseResult Run(CancellationToken cancellationToken = default)
@@ -42,18 +46,39 @@ public sealed class LoadPhase
         if (Interlocked.Exchange(ref _started, 1) != 0)
             throw new InvalidOperationException("A load phase runs once; create a new one.");
 
-        var window = new Window(_time.GetTimestamp(), _profile.Duration, _time.TimestampFrequency);
-        var workers = _recorders.Select((recorder, index) => StartWorker(index, recorder, window, cancellationToken)).ToArray();
-        WaitForWorkers(Task.WhenAll(workers), _profile.Duration + _profile.DrainTimeout);
-        var elapsed = _time.GetElapsedTime(window.Start);
+        using var gate = new StartGate(_profile.Workers);
+        var workers = StartWorkers(gate, cancellationToken);
+        gate.WaitForAll();
+        _observer.WindowOpening();
+        gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time.TimestampFrequency));
+        WaitForWorkers(workers, _profile.Duration + _profile.DrainTimeout);
+        _observer.WindowClosed();
 
+        var elapsed = _time.GetElapsedTime(gate.Window.Start);
         var finished = _recorders.Where((_, index) => workers[index].IsCompletedSuccessfully).ToArray();
         return LoadPhaseResult.Merge(finished, _profile.Workers - finished.Length, _profile.Duration, elapsed);
     }
 
-    private Task StartWorker(int index, WorkerRecorder recorder, Window window, CancellationToken cancellationToken) => _workload.Match(
-        sync => StartDedicatedThread(index, () => CallBackToBack(sync.Call, recorder, window, cancellationToken)),
-        async => Task.Run(() => CallBackToBackAsync(async.Call, recorder, window, cancellationToken), CancellationToken.None));
+    /// <summary>Starts one worker per recorder. If one fails to start, those already started are sent home.</summary>
+    private Task[] StartWorkers(StartGate gate, CancellationToken cancellationToken)
+    {
+        var workers = new List<Task>(_recorders.Length);
+        try
+        {
+            foreach (var recorder in _recorders) workers.Add(StartWorker(workers.Count, recorder, gate, cancellationToken));
+            return [.. workers];
+        }
+        catch
+        {
+            gate.Abort();
+            Task.WaitAll([.. workers], CancellationToken.None);
+            throw;
+        }
+    }
+
+    private Task StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken) => _workload.Match(
+        sync => StartDedicatedThread(index, () => CallBackToBack(sync.Call, recorder, gate, cancellationToken)),
+        async => Task.Run(() => CallBackToBackAsync(async.Call, recorder, gate, cancellationToken), CancellationToken.None));
 
     private static Task StartDedicatedThread(int index, Action body)
     {
@@ -76,8 +101,10 @@ public sealed class LoadPhase
         }
     }
 
-    private void CallBackToBack(Action call, WorkerRecorder recorder, Window window, CancellationToken cancellationToken)
+    private void CallBackToBack(Action call, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
     {
+        if (!gate.Pass()) return;
+        var window = gate.Window;
         while (!cancellationToken.IsCancellationRequested)
         {
             var started = _time.GetTimestamp();
@@ -87,8 +114,10 @@ public sealed class LoadPhase
         }
     }
 
-    private async Task CallBackToBackAsync(Func<ValueTask> call, WorkerRecorder recorder, Window window, CancellationToken cancellationToken)
+    private async Task CallBackToBackAsync(Func<ValueTask> call, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
     {
+        if (!await gate.PassAsync()) return;
+        var window = gate.Window;
         while (!cancellationToken.IsCancellationRequested)
         {
             var started = _time.GetTimestamp();
@@ -127,22 +156,32 @@ public sealed class LoadPhase
         recorder.Record(started - window.Start, (long)((ended - started) * _nanosecondsPerTick), failed);
     }
 
-    private void WaitForWorkers(Task all, TimeSpan timeout)
+    /// <summary>
+    /// Waits in real time on this thread, not on a thread-pool timer: a pool kept busy by the calls under load must
+    /// not be able to delay the timeout. Workers still inside a call afterwards are abandoned. A failure of a
+    /// worker itself (not of a call) is rethrown here.
+    /// </summary>
+    private static void WaitForWorkers(Task[] workers, TimeSpan timeout)
     {
         try
         {
-            all.WaitAsync(timeout, _time).GetAwaiter().GetResult();
+            Task.WaitAll(workers, timeout);
         }
-        catch (TimeoutException)
+        catch (AggregateException failure)
         {
-            // Workers still inside a call are abandoned; the result leaves them out.
+            ExceptionDispatchInfo.Throw(failure.InnerExceptions[0]);
         }
     }
 
-    private readonly record struct Window(long Start, long End)
+    private sealed class NoObserver : ILoadPhaseObserver
     {
-        public Window(long start, TimeSpan duration, long ticksPerSecond)
-            : this(start, start + (long)(duration.TotalSeconds * ticksPerSecond))
+        public static readonly NoObserver Instance = new();
+
+        public void WindowOpening()
+        {
+        }
+
+        public void WindowClosed()
         {
         }
     }
