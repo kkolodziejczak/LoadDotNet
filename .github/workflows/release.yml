@@ -163,9 +163,10 @@ jobs:
             gh release edit $env:GITHUB_REF_NAME --notes-file $notes
           }
           else {
+            $arguments = @($env:GITHUB_REF_NAME) + $assets + @('--draft', '--verify-tag', '--title', "LoadDotNet $env:GITHUB_REF_NAME", '--notes-file', $notes)
             # A version with a label (0.15.8-alpha.1) is a prerelease on GitHub too.
-            $prerelease = if ($env:VERSION.Contains('-')) { @('--prerelease') } else { @() }
-            gh release create $env:GITHUB_REF_NAME @assets --draft @prerelease --verify-tag --title "LoadDotNet $env:GITHUB_REF_NAME" --notes-file $notes
+            if ($env:VERSION.Contains('-')) { $arguments += '--prerelease' }
+            gh release create @arguments
           }
           if ($LASTEXITCODE -ne 0) { throw "Creating or updating draft release $env:GITHUB_REF_NAME failed with exit code $LASTEXITCODE." }
 
