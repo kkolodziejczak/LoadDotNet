@@ -1,22 +1,33 @@
 name: Release
 
-# Publishes to nuget.org when a version tag is pushed (v0.15.8, v0.15.8.1, ...), through nuget.org trusted
-# publishing: no API key is stored, the job trades its GitHub OIDC token for a short-lived one.
-# A manual run does everything except the push, to prove the pipeline.
+# One workflow, two triggers, so that nuget.org's trusted-publishing policy (which names this file) and
+# gh release-signing (which looks for release.yml) both find it:
+#
+#   - a version tag (v0.15.8, or v0.15.8.1 for our own fixes) tests, packs and checks the package, signs both
+#     assemblies inside it and the package after the owner's approval (gh release-signing approve -Tag <tag>),
+#     verifies the signatures and drafts a GitHub release;
+#   - publishing that draft pushes its signed package to nuget.org through trusted publishing: NuGet/login trades
+#     the job's GitHub OIDC token for a short-lived API key, so no key is stored.
+#
+# A manual run builds and checks an unsigned package only.
 on:
   push:
-    tags: ['v*']
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+.[0-9]+"]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write # trusted publishing
+  build:
+    name: Test and pack the unsigned package
+    if: github.event_name != 'release'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       # actions/checkout cannot fetch from a SHA-256 repository, so check out with git directly.
       - name: Check out
@@ -28,16 +39,27 @@ jobs:
           git checkout --quiet --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "${{ github.sha }}"
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
-      - name: Tag matches the package version
-        if: github.ref_type == 'tag'
-        shell: bash
+      - name: Read the version
+        id: version
+        shell: pwsh
         run: |
-          version="$(dotnet msbuild src/LoadDotNet/LoadDotNet.csproj -getProperty:Version)"
-          test "v${version}" = "${{ github.ref_name }}" || { echo "Tag ${{ github.ref_name }} does not match package version ${version}"; exit 1; }
+          $version = dotnet msbuild src/LoadDotNet/LoadDotNet.csproj -getProperty:Version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and "v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "Tag $env:GITHUB_REF_NAME does not match the package version $version (Directory.Build.props)."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      # Checked before signing, so a missing file never costs an approval and a phone code.
+      - name: Check the release notes
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $notes = ".github/release-notes/$env:GITHUB_REF_NAME.md"
+          if (!(Test-Path -LiteralPath $notes -PathType Leaf)) { throw "Release notes are required before tagging: $notes" }
 
       - name: Restore (locked)
         run: dotnet restore --locked-mode
@@ -51,24 +73,138 @@ jobs:
       - name: BenchmarkDotNet integration tests
         run: dotnet test --project tests/LoadDotNet.Tests --configuration Release --no-build
 
-      - name: Pack
-        run: dotnet pack src/LoadDotNet --configuration Release --no-build --output artifacts/pkg
+      - name: Pack and check the unsigned package
+        shell: pwsh
+        run: |
+          dotnet pack src/LoadDotNet --configuration Release --no-build --output artifacts/release
+          if ($LASTEXITCODE -ne 0) { throw "dotnet pack failed with exit code $LASTEXITCODE." }
+          ./scripts/Test-ReleasePackage.ps1 -Version "${{ steps.version.outputs.version }}" -Folder artifacts/release
 
-      - uses: actions/upload-artifact@v5
+      - name: Keep the unsigned package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package
-          path: artifacts/pkg
+          name: unsigned-release
+          path: artifacts/release/
+          if-no-files-found: error
+          # Signing must be approved, and failed jobs rerun, within this window.
+          retention-days: 7
 
-      - name: Log in to nuget.org (trusted publishing)
-        if: github.ref_type == 'tag'
+  sign:
+    needs: build
+    if: github.ref_type == 'tag'
+    uses: kkolodziejczak/gh-release-signing/.github/workflows/sign.yml@main
+    secrets: inherit # without it the signing job sees no secrets, not even its environment's
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      artifact: unsigned-release
+      # Both assemblies inside the package, then the package itself.
+      files: LoadDotNet.dll;LoadDotNet.Core.dll
+      packages: "*.nupkg"
+      signed-artifact: signed-release
+      retention-days: 7
+
+  draft:
+    name: Verify the signatures and draft the release
+    needs: [build, sign]
+    if: github.ref_type == 'tag'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      SIGNER_THUMBPRINT: ${{ needs.sign.outputs.thumbprint }}
+    steps:
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch --quiet --depth=1 origin "${{ github.ref }}"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+
+      # dotnet nuget verify checks the package signature.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Download the signed package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-release
+          path: artifacts/release
+
+      - name: Verify and hash
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SIGNER_THUMBPRINT)) { throw 'The signing job reported no certificate thumbprint.' }
+          ./scripts/Test-ReleasePackage.ps1 -Version $env:VERSION -Folder artifacts/release -ExpectedSignerThumbprint $env:SIGNER_THUMBPRINT
+          foreach ($asset in Get-ChildItem artifacts/release -File | Where-Object Extension -in '.nupkg', '.snupkg') {
+            $hash = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($asset.Name)" | Set-Content -LiteralPath "$($asset.FullName).sha256" -NoNewline
+          }
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $assets = @(Get-ChildItem artifacts/release -File | ForEach-Object FullName)
+          $notes = ".github/release-notes/$env:GITHUB_REF_NAME.md"
+          # A rerun replaces the files of the draft it made before; a published release is never touched.
+          $existing = gh release view $env:GITHUB_REF_NAME --json isDraft 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            if (-not ($existing | ConvertFrom-Json).isDraft) { throw "Release $env:GITHUB_REF_NAME is already published." }
+            gh release upload $env:GITHUB_REF_NAME @assets --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE." }
+            gh release edit $env:GITHUB_REF_NAME --notes-file $notes
+          }
+          else {
+            gh release create $env:GITHUB_REF_NAME @assets --draft --verify-tag --title "LoadDotNet $env:GITHUB_REF_NAME" --notes-file $notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Creating or updating draft release $env:GITHUB_REF_NAME failed with exit code $LASTEXITCODE." }
+
+  publish:
+    name: Push the signed package to nuget.org
+    if: github.event_name == 'release'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # the OIDC token that nuget.org trusted publishing checks
+    steps:
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Log in to nuget.org
         id: nuget
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
-          user: kkolodziejczak
+          user: kkolodziejczak # the nuget.org account that owns the trusted publishing policy
 
-      - name: Push to nuget.org
-        if: github.ref_type == 'tag'
-        run: >
-          dotnet nuget push "artifacts/pkg/*.nupkg"
-          --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}"
-          --source https://api.nuget.org/v3/index.json
+      - name: Download, verify and push the package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+        run: |
+          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+(\.\d+)?)$') { throw "Release tag '$env:TAG' is not vX.Y.Z or vX.Y.Z.W." }
+          $version = $Matches[1]
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern "LoadDotNet.$version.*" --dir release
+          if ($LASTEXITCODE -ne 0) { throw "Could not download the package of release $env:TAG." }
+          foreach ($name in "LoadDotNet.$version.nupkg", "LoadDotNet.$version.snupkg") {
+            $expected = (Get-Content -LiteralPath "release/$name.sha256" -Raw).Split(' ')[0]
+            $actual = (Get-FileHash -LiteralPath "release/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) { throw "$name has SHA-256 $actual; its .sha256 file says $expected." }
+          }
+          # Refuses an unsigned or altered package.
+          dotnet nuget verify "release/LoadDotNet.$version.nupkg" --all
+          if ($LASTEXITCODE -ne 0) { throw "dotnet nuget verify failed with exit code $LASTEXITCODE." }
+          # Pushes the symbols package next to it too.
+          dotnet nuget push "release/LoadDotNet.$version.nupkg" --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY --skip-duplicate
+          if ($LASTEXITCODE -ne 0) { throw "dotnet nuget push failed with exit code $LASTEXITCODE." }
