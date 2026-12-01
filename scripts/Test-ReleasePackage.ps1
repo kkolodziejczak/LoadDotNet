@@ -1,12 +1,12 @@
 # Checks the LoadDotNet package in a folder, before signing and again after it:
 #
 #   - the folder holds exactly LoadDotNet.<version>.nupkg and its symbols package;
-#   - the package is LoadDotNet <version>, depends on exactly BenchmarkDotNet <X.Y.Z of the version>, and holds
+#   - the package is LoadDotNet <version>, depends on exactly BenchmarkDotNet <the X.Y.Z it starts with>, and holds
 #     both assemblies with their XML docs, the readme and the licence;
 #   - with -ExpectedSignerThumbprint, both assemblies inside the package and the package itself are signed by that
 #     certificate, with a timestamp.
 param(
-    [Parameter(Mandatory = $true)] [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')] [string]$Version,
+    [Parameter(Mandatory = $true)] [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?(-[0-9A-Za-z.-]+)?$')] [string]$Version,
     [Parameter(Mandatory = $true)] [string]$Folder,
     [string]$ExpectedSignerThumbprint = ''
 )
@@ -17,7 +17,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 try { Add-Type -AssemblyName System.Security.Cryptography.Pkcs } catch { Add-Type -AssemblyName System.Security }
 
 $packagePath = Join-Path $Folder "LoadDotNet.$Version.nupkg"
-$benchmarkDotNetVersion = ($Version -split '\.')[0..2] -join '.'
+$benchmarkDotNetVersion = ([regex]::Match($Version, '^\d+\.\d+\.\d+')).Value
 
 function Assert-Signed([string]$Path) {
     $signature = Get-AuthenticodeSignature -LiteralPath $Path

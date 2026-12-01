@@ -1,11 +1,14 @@
 <Project>
   <!-- The package version mirrors the BenchmarkDotNet version it is built and tested against.
-       Our own fixes add a fourth part: set LoadDotNetRevision (0.15.8.1, 0.15.8.2, ...). -->
+       Our own fixes add a fourth part: set LoadDotNetRevision (0.15.8.1, 0.15.8.2, ...).
+       A prerelease adds a label: set LoadDotNetPrerelease (0.15.8-alpha.1); empty for a release. -->
   <PropertyGroup>
     <BenchmarkDotNetVersion>0.15.8</BenchmarkDotNetVersion>
     <LoadDotNetRevision>0</LoadDotNetRevision>
-    <Version>$(BenchmarkDotNetVersion)</Version>
-    <Version Condition="'$(LoadDotNetRevision)' != '0'">$(BenchmarkDotNetVersion).$(LoadDotNetRevision)</Version>
+    <LoadDotNetPrerelease>alpha.1</LoadDotNetPrerelease>
+    <VersionPrefix>$(BenchmarkDotNetVersion)</VersionPrefix>
+    <VersionPrefix Condition="'$(LoadDotNetRevision)' != '0'">$(BenchmarkDotNetVersion).$(LoadDotNetRevision)</VersionPrefix>
+    <VersionSuffix>$(LoadDotNetPrerelease)</VersionSuffix>
   </PropertyGroup>
 
   <PropertyGroup>

@@ -3,7 +3,7 @@ name: Release
 # One workflow, two triggers, so that nuget.org's trusted-publishing policy (which names this file) and
 # gh release-signing (which looks for release.yml) both find it:
 #
-#   - a version tag (v0.15.8, or v0.15.8.1 for our own fixes) tests, packs and checks the package, signs both
+#   - a version tag (v0.15.8; v0.15.8.1 for our own fixes; v0.15.8-alpha.1 for a prerelease) tests, packs and checks the package, signs both
 #     assemblies inside it and the package after the owner's approval (gh release-signing approve -Tag <tag>),
 #     verifies the signatures and drafts a GitHub release;
 #   - publishing that draft pushes its signed package to nuget.org through trusted publishing: NuGet/login trades
@@ -12,7 +12,7 @@ name: Release
 # A manual run builds and checks an unsigned package only.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*", "v[0-9]+.[0-9]+.[0-9]+.[0-9]+-*"]
   release:
     types: [published]
   workflow_dispatch:
@@ -163,7 +163,9 @@ jobs:
             gh release edit $env:GITHUB_REF_NAME --notes-file $notes
           }
           else {
-            gh release create $env:GITHUB_REF_NAME @assets --draft --verify-tag --title "LoadDotNet $env:GITHUB_REF_NAME" --notes-file $notes
+            # A version with a label (0.15.8-alpha.1) is a prerelease on GitHub too.
+            $prerelease = if ($env:VERSION.Contains('-')) { @('--prerelease') } else { @() }
+            gh release create $env:GITHUB_REF_NAME @assets --draft @prerelease --verify-tag --title "LoadDotNet $env:GITHUB_REF_NAME" --notes-file $notes
           }
           if ($LASTEXITCODE -ne 0) { throw "Creating or updating draft release $env:GITHUB_REF_NAME failed with exit code $LASTEXITCODE." }
 
@@ -193,7 +195,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
         run: |
-          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+(\.\d+)?)$') { throw "Release tag '$env:TAG' is not vX.Y.Z or vX.Y.Z.W." }
+          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+(\.\d+)?(-[0-9A-Za-z.-]+)?)$') { throw "Release tag '$env:TAG' is not vX.Y.Z, vX.Y.Z.W or one of them with a -label." }
           $version = $Matches[1]
           gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern "LoadDotNet.$version.*" --dir release
           if ($LASTEXITCODE -ne 0) { throw "Could not download the package of release $env:TAG." }

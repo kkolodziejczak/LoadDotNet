@@ -4,7 +4,8 @@ Load testing for [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet). A
 method and BenchmarkDotNet also runs it under concurrent load: throughput, latency percentiles and errors appear in
 the same summary table and in every exporter.
 
-> Early work in progress: closed-model load only. Not on nuget.org yet.
+> Early preview: closed-model load only (a fixed number of concurrent callers). Install the prerelease with
+> `dotnet add package LoadDotNet --prerelease`.
 
 ```csharp
 public class OrdersApi
