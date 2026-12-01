@@ -1,0 +1,74 @@
+name: Release
+
+# Publishes to nuget.org when a version tag is pushed (v0.15.8, v0.15.8.1, ...), through nuget.org trusted
+# publishing: no API key is stored, the job trades its GitHub OIDC token for a short-lived one.
+# A manual run does everything except the push, to prove the pipeline.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # trusted publishing
+    steps:
+      # actions/checkout cannot fetch from a SHA-256 repository, so check out with git directly.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch --quiet --depth=1 origin "${{ github.ref }}"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Tag matches the package version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version="$(dotnet msbuild src/LoadDotNet/LoadDotNet.csproj -getProperty:Version)"
+          test "v${version}" = "${{ github.ref_name }}" || { echo "Tag ${{ github.ref_name }} does not match package version ${version}"; exit 1; }
+
+      - name: Restore (locked)
+        run: dotnet restore --locked-mode
+
+      - name: Build
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Unit tests
+        run: dotnet test --project tests/LoadDotNet.Core.Tests --configuration Release --no-build
+
+      - name: BenchmarkDotNet integration tests
+        run: dotnet test --project tests/LoadDotNet.Tests --configuration Release --no-build
+
+      - name: Pack
+        run: dotnet pack src/LoadDotNet --configuration Release --no-build --output artifacts/pkg
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: package
+          path: artifacts/pkg
+
+      - name: Log in to nuget.org (trusted publishing)
+        if: github.ref_type == 'tag'
+        id: nuget
+        uses: NuGet/login@v1
+        with:
+          user: kkolodziejczak
+
+      - name: Push to nuget.org
+        if: github.ref_type == 'tag'
+        run: >
+          dotnet nuget push "artifacts/pkg/*.nupkg"
+          --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}"
+          --source https://api.nuget.org/v3/index.json
