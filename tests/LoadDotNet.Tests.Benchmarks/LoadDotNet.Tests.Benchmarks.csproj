@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Benchmark classes the integration tests run. A plain library, because BenchmarkDotNet builds and references
+       the project that holds a benchmark type. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Remove="xunit.v3" />
+    <Using Remove="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LoadDotNet\LoadDotNet.csproj" />
+    <!-- The package carries the core inside it; a project reference has to name it. -->
+    <ProjectReference Include="..\..\src\LoadDotNet.Core\LoadDotNet.Core.csproj" />
+  </ItemGroup>
+
+</Project>

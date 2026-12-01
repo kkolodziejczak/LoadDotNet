@@ -1,0 +1,217 @@
+using System.Collections.Concurrent;
+using LoadDotNet.Core.Recording;
+using LoadDotNet.Core.Running;
+using LoadDotNet.Core.Tests.TestDoubles;
+using LoadDotNet.Core.Workloads;
+
+namespace LoadDotNet.Core.Tests.Running;
+
+public class LoadPhaseTests
+{
+    private static readonly TimeSpan HundredMicroseconds = TimeSpan.FromTicks(1_000);
+    private readonly ManualTime _time = new();
+
+    [Fact]
+    public void A_worker_calls_back_to_back_until_the_window_ends()
+    {
+        var calls = new Calls(_time);
+
+        var result = Run(calls.Taking(HundredMicroseconds), seconds: 2);
+
+        Assert.Equal(20_000, result.Operations);
+        Assert.Equal(calls.Count, result.Operations);
+    }
+
+    [Fact]
+    public void An_async_worker_calls_back_to_back_until_the_window_ends()
+    {
+        var calls = new Calls(_time);
+
+        var result = Run(calls.TakingAsync(HundredMicroseconds));
+
+        Assert.Equal(10_000, result.Operations);
+        Assert.Equal(calls.Count, result.Operations);
+    }
+
+    [Fact]
+    public void Latency_is_the_time_each_call_took()
+    {
+        var result = Run(new Calls(_time).Taking(HundredMicroseconds));
+
+        Assert.Equal(100_000, result.LatencyNanoseconds.ValueAtPercentile(50));
+        Assert.Equal(100_000, result.LatencyNanoseconds.Max);
+    }
+
+    [Fact]
+    public void Latency_and_timeline_are_in_nanoseconds_and_seconds_whatever_the_clock_ticks_in()
+    {
+        var windowsLikeClock = new ManualTime(ticksPerSecond: 10_000_000);
+        var phase = new LoadPhase(new Calls(windowsLikeClock).Taking(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(2)), windowsLikeClock);
+
+        var result = phase.Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(100_000, result.LatencyNanoseconds.ValueAtPercentile(50));
+        Assert.Equal([10_000, 10_000], result.Timeline.Select(second => second.Operations));
+    }
+
+    [Fact]
+    public void Sync_errors_are_counted_not_timed()
+    {
+        var calls = new Calls(_time);
+
+        var result = Run(calls.Failing(every: 4, HundredMicroseconds), workers: 3);
+
+        AssertErrorsCountedNotTimed(calls, result);
+    }
+
+    [Fact]
+    public void Async_errors_are_counted_not_timed()
+    {
+        var calls = new Calls(_time);
+
+        var result = Run(calls.FailingAsync(every: 4, HundredMicroseconds), workers: 3);
+
+        AssertErrorsCountedNotTimed(calls, result);
+    }
+
+    [Fact]
+    public void Each_sync_worker_calls_from_its_own_dedicated_thread()
+    {
+        var threads = new ConcurrentDictionary<int, bool>();
+        using var allEntered = new CountdownEvent(4);
+        var workload = new Workload.Sync(() =>
+        {
+            if (threads.TryAdd(Environment.CurrentManagedThreadId, Thread.CurrentThread.IsThreadPoolThread))
+            {
+                allEntered.Signal();
+                allEntered.Wait(TestContext.Current.CancellationToken); // no worker spends the window before all have started
+            }
+            _time.Advance(HundredMicroseconds);
+        });
+
+        Run(workload, workers: 4);
+
+        Assert.Equal(4, threads.Count);
+        Assert.DoesNotContain(true, threads.Values);
+    }
+
+    [Fact]
+    public void Worker_threads_never_keep_the_process_alive_and_are_named_for_profilers()
+    {
+        (bool IsBackground, string? Name) worker = default;
+        var workload = new Workload.Sync(() =>
+        {
+            worker = (Thread.CurrentThread.IsBackground, Thread.CurrentThread.Name);
+            _time.Advance(HundredMicroseconds);
+        });
+
+        Run(workload);
+
+        Assert.True(worker.IsBackground);
+        Assert.StartsWith("LoadDotNet worker", worker.Name, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_timeline_counts_each_second_by_when_its_calls_started()
+    {
+        var result = Run(new Calls(_time).Failing(every: 2, HundredMicroseconds), seconds: 2);
+
+        var second = new TimelineSecond(Operations: 10_000, Successes: 5_000, SuccessLatencyNanoseconds: 5_000 * 100_000);
+        Assert.Equal([second, second], result.Timeline);
+    }
+
+    [Fact]
+    public void Cancellation_stops_a_worker_before_its_next_call()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var calls = 0;
+        var workload = new Workload.Sync(() =>
+        {
+            _time.Advance(HundredMicroseconds);
+            if (++calls == 50) cancellation.Cancel();
+        });
+
+        var result = Run(workload, cancellationToken: cancellation.Token);
+
+        Assert.Equal(50, result.Operations);
+    }
+
+    [Fact]
+    public void A_worker_stuck_in_a_call_is_abandoned_after_the_drain_timeout_and_its_calls_left_out()
+    {
+        using var gate = new ManualResetEventSlim();
+        var stuckThread = 0;
+        var stuckThreadCalls = 0;
+        long healthyCalls = 0;
+        var workload = new Workload.Sync(() =>
+        {
+            var thread = Environment.CurrentManagedThreadId;
+            var first = Interlocked.CompareExchange(ref stuckThread, thread, 0);
+            if (first != 0 && first != thread)
+                Interlocked.Increment(ref healthyCalls);
+            else if (++stuckThreadCalls == 2)
+                gate.Wait(); // completes one call, then hangs in the second
+        });
+        var profile = new LoadProfile(workers: 2, TimeSpan.FromMilliseconds(50)) { DrainTimeout = TimeSpan.FromMilliseconds(50) };
+
+        try
+        {
+            var result = new LoadPhase(workload, profile).Run(TestContext.Current.CancellationToken);
+
+            Assert.Equal(1, result.AbandonedWorkers);
+            Assert.Equal(Interlocked.Read(ref healthyCalls), result.Operations);
+        }
+        finally
+        {
+            gate.Set();
+        }
+    }
+
+    [Fact]
+    public void A_phase_runs_once()
+    {
+        var phase = new LoadPhase(new Calls(_time).Taking(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)), _time);
+        phase.Run(TestContext.Current.CancellationToken);
+
+        var rerun = Assert.Throws<InvalidOperationException>(() => phase.Run(TestContext.Current.CancellationToken));
+        Assert.Contains("once", rerun.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_failure_of_the_engine_itself_is_thrown_from_run_not_lost_on_a_worker_thread()
+    {
+        var brokenClock = ManualTime.FailingOnceAfter(reads: 3); // the window's start, then a worker's reads
+        var phase = new LoadPhase(new Calls(brokenClock).Taking(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)), brokenClock);
+
+        Assert.Throws<ClockBrokeException>(() => phase.Run(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void A_phase_needs_a_workload_and_a_profile()
+    {
+        var profile = new LoadProfile(1, TimeSpan.FromSeconds(1));
+
+        Assert.Throws<ArgumentNullException>(() => new LoadPhase(null!, profile));
+        Assert.Throws<ArgumentNullException>(() => new LoadPhase(new Calls(_time).Taking(HundredMicroseconds), null!));
+    }
+
+    [Theory]
+    [InlineData(0, 1, 0)]
+    [InlineData(1, 0, 0)]
+    [InlineData(1, 1, -1)]
+    public void A_profile_without_workers_window_or_with_a_negative_drain_timeout_is_rejected(int workers, double seconds, double drainSeconds) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new LoadProfile(workers, TimeSpan.FromSeconds(seconds)) { DrainTimeout = TimeSpan.FromSeconds(drainSeconds) });
+
+    private LoadPhaseResult Run(Workload workload, int workers = 1, double seconds = 1, CancellationToken? cancellationToken = null) =>
+        new LoadPhase(workload, new LoadProfile(workers, TimeSpan.FromSeconds(seconds)), _time)
+            .Run(cancellationToken ?? TestContext.Current.CancellationToken);
+
+    private static void AssertErrorsCountedNotTimed(Calls calls, LoadPhaseResult result)
+    {
+        Assert.True(calls.Failures > 0);
+        Assert.Equal(calls.Failures, result.Errors);
+        Assert.Equal(calls.Count, result.Operations);
+        Assert.Equal(result.Operations - result.Errors, result.LatencyNanoseconds.Count);
+    }
+}

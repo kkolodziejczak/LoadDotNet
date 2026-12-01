@@ -1,0 +1,6 @@
+P:System.DateTime.Now;Use the injected TimeProvider.
+P:System.DateTime.UtcNow;Use the injected TimeProvider.
+M:System.Random.#ctor;Pass a seeded Random or an injected source.
+P:System.Random.Shared;Pass a seeded Random or an injected source.
+M:System.Threading.Thread.Sleep(System.Int32);Wait on a signal, not on time.
+M:System.Threading.Thread.Sleep(System.TimeSpan);Wait on a signal, not on time.

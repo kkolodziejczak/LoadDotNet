@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Restore (locked)
+        run: dotnet restore --locked-mode
+
+      - name: Build
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Unit tests
+        run: dotnet test --project tests/LoadDotNet.Core.Tests --configuration Release --no-build
+
+      - name: BenchmarkDotNet integration tests
+        run: dotnet test --project tests/LoadDotNet.Tests --configuration Release --no-build
+
+      - name: Pack
+        run: dotnet pack src/LoadDotNet --configuration Release --no-build --output artifacts/pkg
+
+      - name: Upload package
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v5
+        with:
+          name: package
+          path: artifacts/pkg
+
+  mutation:
+    name: Mutation testing (core)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Stryker
+        working-directory: tests/LoadDotNet.Core.Tests
+        run: dotnet stryker

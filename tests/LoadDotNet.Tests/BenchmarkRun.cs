@@ -1,0 +1,55 @@
+using BenchmarkDotNet.Columns;
+using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Loggers;
+using BenchmarkDotNet.Reports;
+using BenchmarkDotNet.Running;
+using LoadDotNet.Tests.Benchmarks;
+
+[assembly: AssemblyFixture(typeof(LoadDotNet.Tests.BenchmarkRun))]
+
+namespace LoadDotNet.Tests;
+
+/// <summary>
+/// One real BenchmarkDotNet run of every benchmark class in LoadDotNet.Tests.Benchmarks, out of process as users
+/// run it. Shared by all tests: building and starting benchmark processes is the slow part.
+/// </summary>
+public sealed class BenchmarkRun : IDisposable
+{
+    private readonly string _artifacts = Path.Combine(Path.GetTempPath(), $"loaddotnet-tests-{Guid.NewGuid():N}");
+    private readonly AccumulationLogger _log = new();
+
+    public BenchmarkRun()
+    {
+        var resultFilesBefore = ResultFiles();
+        var config = ManualConfig.CreateEmpty()
+            .AddLogger(_log)
+            .AddColumnProvider(DefaultColumnProviders.Instance)
+            .WithArtifactsPath(_artifacts)
+            .WithOptions(ConfigOptions.DisableOptimizationsValidator | ConfigOptions.JoinSummary);
+        Summary = BenchmarkRunner.Run([typeof(MicroAndLoad), typeof(BenchmarkShapes), typeof(FailsEveryOtherCall), typeof(KnownLatency), typeof(AllCallsFail)], config).Single();
+        LeftoverResultFiles = ResultFiles().Except(resultFilesBefore).ToArray();
+    }
+
+    /// <summary>LoadDotNet result files the run created in the temp folder and did not delete.</summary>
+    public IReadOnlyList<string> LeftoverResultFiles { get; }
+
+    public Summary Summary { get; }
+
+    /// <summary>BenchmarkDotNet's console output, for failure messages.</summary>
+    public string Log => _log.GetLog();
+
+    public BenchmarkReport Load(string method) => Report(method, job => job.StartsWith("Load-", StringComparison.Ordinal));
+
+    public BenchmarkReport Micro(string method) => Report(method, job => !job.StartsWith("Load-", StringComparison.Ordinal));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_artifacts)) Directory.Delete(_artifacts, recursive: true);
+    }
+
+    private static string[] ResultFiles() => Directory.GetFiles(Path.GetTempPath(), "loaddotnet-*.json");
+
+    private BenchmarkReport Report(string method, Func<string, bool> job) =>
+        Summary.Reports.SingleOrDefault(report => report.BenchmarkCase.Descriptor.WorkloadMethod.Name == method && job(report.BenchmarkCase.Job.ResolvedId))
+        ?? throw new InvalidOperationException($"No report for {method}. BenchmarkDotNet output:{Environment.NewLine}{Log}");
+}

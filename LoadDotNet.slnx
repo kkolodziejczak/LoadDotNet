@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/LoadDotNet.Samples/LoadDotNet.Samples.csproj" />
+    <Project Path="samples/SampleApi/SampleApi.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/LoadDotNet.Core/LoadDotNet.Core.csproj" />
+    <Project Path="src/LoadDotNet/LoadDotNet.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LoadDotNet.Core.Tests/LoadDotNet.Core.Tests.csproj" />
+    <Project Path="tests/LoadDotNet.Tests.Benchmarks/LoadDotNet.Tests.Benchmarks.csproj" />
+    <Project Path="tests/LoadDotNet.Tests/LoadDotNet.Tests.csproj" />
+  </Folder>
+</Solution>

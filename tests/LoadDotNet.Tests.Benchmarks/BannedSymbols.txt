@@ -1,0 +1,4 @@
+P:System.DateTime.Now;Use the injected TimeProvider.
+P:System.DateTime.UtcNow;Use the injected TimeProvider.
+M:System.Random.#ctor;Pass a seeded Random or an injected source.
+P:System.Random.Shared;Pass a seeded Random or an injected source.

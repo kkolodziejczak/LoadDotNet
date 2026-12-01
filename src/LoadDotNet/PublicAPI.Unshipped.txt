@@ -1,0 +1,17 @@
+#nullable enable
+LoadDotNet.Engine.LoadEngineFactory
+LoadDotNet.Engine.LoadEngineFactory.CreateReadyToRun(BenchmarkDotNet.Engines.EngineParameters! engineParameters) -> BenchmarkDotNet.Engines.IEngine!
+LoadDotNet.Engine.LoadEngineFactory.LoadEngineFactory() -> void
+LoadDotNet.LoadTestAttribute
+LoadDotNet.LoadTestAttribute.Config.get -> BenchmarkDotNet.Configs.IConfig!
+LoadDotNet.LoadTestAttribute.DrainTimeoutSeconds.get -> double
+LoadDotNet.LoadTestAttribute.DrainTimeoutSeconds.set -> void
+LoadDotNet.LoadTestAttribute.DurationSeconds.get -> double
+LoadDotNet.LoadTestAttribute.DurationSeconds.set -> void
+LoadDotNet.LoadTestAttribute.LoadTestAttribute() -> void
+LoadDotNet.LoadTestAttribute.Name.get -> string?
+LoadDotNet.LoadTestAttribute.Name.set -> void
+LoadDotNet.LoadTestAttribute.WarmupSeconds.get -> double
+LoadDotNet.LoadTestAttribute.WarmupSeconds.set -> void
+LoadDotNet.LoadTestAttribute.Workers.get -> int
+LoadDotNet.LoadTestAttribute.Workers.set -> void

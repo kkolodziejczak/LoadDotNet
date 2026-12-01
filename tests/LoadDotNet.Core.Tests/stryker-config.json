@@ -1,0 +1,17 @@
+{
+  "stryker-config": {
+    "project": "LoadDotNet.Core.csproj",
+    "reporters": [
+      "progress",
+      "cleartext",
+      "html"
+    ],
+    "thresholds": {
+      "high": 90,
+      "low": 80,
+      "break": 80
+    },
+    "test-runner": "mtp",
+    "coverage-analysis": "off"
+  }
+}

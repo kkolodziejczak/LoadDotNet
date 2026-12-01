@@ -1,0 +1,125 @@
+using LoadDotNet.Core.Reporting;
+using LoadDotNet.Core.Running;
+using LoadDotNet.Core.Tests.TestDoubles;
+
+namespace LoadDotNet.Core.Tests.Reporting;
+
+public class LoadReportTests
+{
+    private static readonly TimeSpan HundredMicroseconds = TimeSpan.FromTicks(1_000);
+
+    [Fact]
+    public void The_report_holds_every_load_metric()
+    {
+        var report = LoadReport.From(OneSecondOfCalls(failEvery: 4), operationsPerInvoke: 1);
+
+        Assert.Equal(LoadMetrics.All.Select(metric => metric.Id).Order(), report.Metrics.Keys.Order());
+    }
+
+    [Fact]
+    public void Ops_per_second_counts_every_operation_of_every_call_over_the_window()
+    {
+        var report = LoadReport.From(CallsFor(seconds: 2), operationsPerInvoke: 4);
+
+        Assert.Equal(40_000, report.Metrics["LoadDotNet.OpsPerSecond"]);
+    }
+
+    [Theory]
+    [InlineData("LoadDotNet.P50")]
+    [InlineData("LoadDotNet.P90")]
+    [InlineData("LoadDotNet.P99")]
+    [InlineData("LoadDotNet.Max")]
+    public void Latency_metrics_are_in_nanoseconds_per_call(string id)
+    {
+        var report = LoadReport.From(OneSecondOfCalls(), operationsPerInvoke: 4);
+
+        Assert.Equal(100_000, report.Metrics[id]);
+    }
+
+    [Theory]
+    [InlineData("LoadDotNet.P50", 50)]
+    [InlineData("LoadDotNet.P90", 90)]
+    [InlineData("LoadDotNet.P99", 99)]
+    [InlineData("LoadDotNet.Max", 100)]
+    public void Each_latency_metric_is_its_percentile_of_the_phase(string id, double percentile)
+    {
+        var time = new ManualTime();
+        var costs = Enumerable.Range(1, 100).Select(microseconds => TimeSpan.FromTicks(microseconds * 10)).ToArray();
+        var result = new LoadPhase(new Calls(time).TakingInTurn(costs), new LoadProfile(1, TimeSpan.FromSeconds(1)), time)
+            .Run(TestContext.Current.CancellationToken);
+
+        var report = LoadReport.From(result, operationsPerInvoke: 1);
+
+        Assert.Equal(result.LatencyNanoseconds.ValueAtPercentile(percentile), report.Metrics[id]);
+    }
+
+    [Fact]
+    public void Errors_are_the_failed_calls()
+    {
+        var report = LoadReport.From(OneSecondOfCalls(failEvery: 4), operationsPerInvoke: 1);
+
+        Assert.Equal(2_500, report.Metrics["LoadDotNet.Errors"]);
+    }
+
+    [Fact]
+    public void Every_metric_has_its_own_id_and_a_name_and_legend_to_show()
+    {
+        Assert.Equal(LoadMetrics.All.Count, LoadMetrics.All.Select(metric => metric.Id).Distinct().Count());
+        Assert.All(LoadMetrics.All, metric => Assert.False(string.IsNullOrWhiteSpace(metric.DisplayName)));
+        Assert.All(LoadMetrics.All, metric => Assert.False(string.IsNullOrWhiteSpace(metric.Legend)));
+    }
+
+    [Fact]
+    public void Higher_throughput_is_better_while_lower_latency_and_errors_are()
+    {
+        var higherIsBetter = LoadMetrics.All.Where(metric => metric.HigherIsBetter).Select(metric => metric.Id);
+
+        Assert.Equal(["LoadDotNet.OpsPerSecond"], higherIsBetter);
+    }
+
+    [Fact]
+    public void A_report_needs_a_result_and_at_least_one_operation_per_call()
+    {
+        Assert.Throws<ArgumentNullException>(() => LoadReport.From(null!, operationsPerInvoke: 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LoadReport.From(OneSecondOfCalls(), operationsPerInvoke: 0));
+    }
+
+    [Fact]
+    public void A_report_survives_the_trip_through_json()
+    {
+        var report = LoadReport.From(OneSecondOfCalls(failEvery: 4), operationsPerInvoke: 1);
+
+        Assert.True(LoadReport.TryParse(report.ToJson(), out var read));
+        Assert.Equal(report.Version, read.Version);
+        Assert.Equal(report.Metrics, read.Metrics);
+    }
+
+    [Fact]
+    public void A_reader_ignores_what_it_does_not_know()
+    {
+        const string fromNewerWriter = """{"Version":2,"Metrics":{"LoadDotNet.P50":5,"LoadDotNet.Future":1},"Timeline":[1,2]}""";
+
+        Assert.True(LoadReport.TryParse(fromNewerWriter, out var read));
+        Assert.Equal(5, read.Metrics["LoadDotNet.P50"]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"Metrics":{"LoadDotNet.P50":"fast"}}""")]
+    public void Unreadable_input_is_reported_not_thrown(string? json) =>
+        Assert.False(LoadReport.TryParse(json, out _));
+
+    private static LoadPhaseResult OneSecondOfCalls(int failEvery = int.MaxValue) => CallsFor(seconds: 1, failEvery);
+
+    /// <summary>One worker calling for the given window, each call taking 100 µs.</summary>
+    private static LoadPhaseResult CallsFor(int seconds, int failEvery = int.MaxValue)
+    {
+        var time = new ManualTime();
+        var workload = new Calls(time).Failing(failEvery, HundredMicroseconds);
+        return new LoadPhase(workload, new LoadProfile(1, TimeSpan.FromSeconds(seconds)), time).Run(TestContext.Current.CancellationToken);
+    }
+}

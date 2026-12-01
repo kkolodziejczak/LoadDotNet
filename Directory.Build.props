@@ -1,0 +1,50 @@
+<Project>
+  <!-- The package version mirrors the BenchmarkDotNet version it is built and tested against.
+       Our own fixes add a fourth part: set LoadDotNetRevision (0.15.8.1, 0.15.8.2, ...). -->
+  <PropertyGroup>
+    <BenchmarkDotNetVersion>0.15.8</BenchmarkDotNetVersion>
+    <LoadDotNetRevision>0</LoadDotNetRevision>
+    <Version>$(BenchmarkDotNetVersion)</Version>
+    <Version Condition="'$(LoadDotNetRevision)' != '0'">$(BenchmarkDotNetVersion).$(LoadDotNetRevision)</Version>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <AnalysisMode>Recommended</AnalysisMode>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Also required for IDE0005 (unused usings) to run in the build. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <RestoreLockedMode>true</RestoreLockedMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- A project's own copy of either file replaces the shared one; exactly one is loaded. -->
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt"
+                     Condition="!Exists('$(MSBuildProjectDirectory)\CodeMetricsConfig.txt')" />
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)\CodeMetricsConfig.txt"
+                     Condition="Exists('$(MSBuildProjectDirectory)\CodeMetricsConfig.txt')" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSymbols.txt"
+                     Condition="!Exists('$(MSBuildProjectDirectory)\BannedSymbols.txt')" />
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)\BannedSymbols.txt"
+                     Condition="Exists('$(MSBuildProjectDirectory)\BannedSymbols.txt')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <!-- This repository uses SHA-256 commit ids; the SourceLink built into SDK 10.0.4xx rejects them, 11.0.100 accepts them. -->
+    <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

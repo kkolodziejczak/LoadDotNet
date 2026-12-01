@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LoadDotNet\LoadDotNet.csproj" />
+    <!-- The package carries the core inside it; a project reference has to name it. -->
+    <ProjectReference Include="..\..\src\LoadDotNet.Core\LoadDotNet.Core.csproj" />
+  </ItemGroup>
+
+</Project>

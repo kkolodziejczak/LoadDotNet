@@ -1,0 +1,131 @@
+#nullable enable
+LoadDotNet.Core.Recording.LatencyHistogram
+LoadDotNet.Core.Recording.LatencyHistogram.Add(LoadDotNet.Core.Recording.LatencyHistogram! other) -> void
+LoadDotNet.Core.Recording.LatencyHistogram.Count.get -> long
+LoadDotNet.Core.Recording.LatencyHistogram.LatencyHistogram() -> void
+LoadDotNet.Core.Recording.LatencyHistogram.Max.get -> long
+LoadDotNet.Core.Recording.LatencyHistogram.Record(long value) -> void
+LoadDotNet.Core.Recording.LatencyHistogram.ValueAtPercentile(double percentile) -> long
+LoadDotNet.Core.Recording.TimelineSecond
+LoadDotNet.Core.Recording.TimelineSecond.Deconstruct(out long Operations, out long Successes, out long SuccessLatencyNanoseconds) -> void
+LoadDotNet.Core.Recording.TimelineSecond.Equals(LoadDotNet.Core.Recording.TimelineSecond other) -> bool
+LoadDotNet.Core.Recording.TimelineSecond.Operations.get -> long
+LoadDotNet.Core.Recording.TimelineSecond.Operations.init -> void
+LoadDotNet.Core.Recording.TimelineSecond.SuccessLatencyNanoseconds.get -> long
+LoadDotNet.Core.Recording.TimelineSecond.SuccessLatencyNanoseconds.init -> void
+LoadDotNet.Core.Recording.TimelineSecond.Successes.get -> long
+LoadDotNet.Core.Recording.TimelineSecond.Successes.init -> void
+LoadDotNet.Core.Recording.TimelineSecond.TimelineSecond() -> void
+LoadDotNet.Core.Recording.TimelineSecond.TimelineSecond(long Operations, long Successes, long SuccessLatencyNanoseconds) -> void
+LoadDotNet.Core.Reporting.LoadMetrics
+LoadDotNet.Core.Reporting.LoadReport
+LoadDotNet.Core.Reporting.LoadReport.<Clone>$() -> LoadDotNet.Core.Reporting.LoadReport!
+LoadDotNet.Core.Reporting.LoadReport.Deconstruct(out int Version, out System.Collections.Generic.IReadOnlyDictionary<string!, double>! Metrics) -> void
+LoadDotNet.Core.Reporting.LoadReport.Equals(LoadDotNet.Core.Reporting.LoadReport? other) -> bool
+LoadDotNet.Core.Reporting.LoadReport.LoadReport(int Version, System.Collections.Generic.IReadOnlyDictionary<string!, double>! Metrics) -> void
+LoadDotNet.Core.Reporting.LoadReport.Metrics.get -> System.Collections.Generic.IReadOnlyDictionary<string!, double>!
+LoadDotNet.Core.Reporting.LoadReport.Metrics.init -> void
+LoadDotNet.Core.Reporting.LoadReport.ToJson() -> string!
+LoadDotNet.Core.Reporting.LoadReport.Version.get -> int
+LoadDotNet.Core.Reporting.LoadReport.Version.init -> void
+LoadDotNet.Core.Reporting.MetricDefinition
+LoadDotNet.Core.Reporting.MetricDefinition.<Clone>$() -> LoadDotNet.Core.Reporting.MetricDefinition!
+LoadDotNet.Core.Reporting.MetricDefinition.Deconstruct(out string! Id, out string! DisplayName, out string! Legend, out LoadDotNet.Core.Reporting.MetricUnit Unit, out bool HigherIsBetter, out int Order) -> void
+LoadDotNet.Core.Reporting.MetricDefinition.DisplayName.get -> string!
+LoadDotNet.Core.Reporting.MetricDefinition.DisplayName.init -> void
+LoadDotNet.Core.Reporting.MetricDefinition.Equals(LoadDotNet.Core.Reporting.MetricDefinition? other) -> bool
+LoadDotNet.Core.Reporting.MetricDefinition.HigherIsBetter.get -> bool
+LoadDotNet.Core.Reporting.MetricDefinition.HigherIsBetter.init -> void
+LoadDotNet.Core.Reporting.MetricDefinition.Id.get -> string!
+LoadDotNet.Core.Reporting.MetricDefinition.Id.init -> void
+LoadDotNet.Core.Reporting.MetricDefinition.Legend.get -> string!
+LoadDotNet.Core.Reporting.MetricDefinition.Legend.init -> void
+LoadDotNet.Core.Reporting.MetricDefinition.MetricDefinition(string! Id, string! DisplayName, string! Legend, LoadDotNet.Core.Reporting.MetricUnit Unit, bool HigherIsBetter, int Order) -> void
+LoadDotNet.Core.Reporting.MetricDefinition.Order.get -> int
+LoadDotNet.Core.Reporting.MetricDefinition.Order.init -> void
+LoadDotNet.Core.Reporting.MetricDefinition.Unit.get -> LoadDotNet.Core.Reporting.MetricUnit
+LoadDotNet.Core.Reporting.MetricDefinition.Unit.init -> void
+LoadDotNet.Core.Reporting.MetricUnit
+LoadDotNet.Core.Reporting.MetricUnit.Count = 0 -> LoadDotNet.Core.Reporting.MetricUnit
+LoadDotNet.Core.Reporting.MetricUnit.Nanoseconds = 2 -> LoadDotNet.Core.Reporting.MetricUnit
+LoadDotNet.Core.Reporting.MetricUnit.PerSecond = 1 -> LoadDotNet.Core.Reporting.MetricUnit
+LoadDotNet.Core.Running.LoadPhase
+LoadDotNet.Core.Running.LoadPhase.LoadPhase(LoadDotNet.Core.Workloads.Workload! workload, LoadDotNet.Core.Running.LoadProfile! profile, System.TimeProvider? time = null) -> void
+LoadDotNet.Core.Running.LoadPhase.Run(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> LoadDotNet.Core.Running.LoadPhaseResult!
+LoadDotNet.Core.Running.LoadPhaseResult
+LoadDotNet.Core.Running.LoadPhaseResult.AbandonedWorkers.get -> int
+LoadDotNet.Core.Running.LoadPhaseResult.Elapsed.get -> System.TimeSpan
+LoadDotNet.Core.Running.LoadPhaseResult.Errors.get -> long
+LoadDotNet.Core.Running.LoadPhaseResult.LatencyNanoseconds.get -> LoadDotNet.Core.Recording.LatencyHistogram!
+LoadDotNet.Core.Running.LoadPhaseResult.Operations.get -> long
+LoadDotNet.Core.Running.LoadPhaseResult.Timeline.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.TimelineSecond>!
+LoadDotNet.Core.Running.LoadPhaseResult.Window.get -> System.TimeSpan
+LoadDotNet.Core.Running.LoadProfile
+LoadDotNet.Core.Running.LoadProfile.<Clone>$() -> LoadDotNet.Core.Running.LoadProfile!
+LoadDotNet.Core.Running.LoadProfile.DrainTimeout.get -> System.TimeSpan
+LoadDotNet.Core.Running.LoadProfile.DrainTimeout.init -> void
+LoadDotNet.Core.Running.LoadProfile.Duration.get -> System.TimeSpan
+LoadDotNet.Core.Running.LoadProfile.Equals(LoadDotNet.Core.Running.LoadProfile? other) -> bool
+LoadDotNet.Core.Running.LoadProfile.LoadProfile(int workers, System.TimeSpan duration) -> void
+LoadDotNet.Core.Running.LoadProfile.Workers.get -> int
+LoadDotNet.Core.Workloads.Workload
+LoadDotNet.Core.Workloads.Workload.Async
+LoadDotNet.Core.Workloads.Workload.Async.Async(System.Func<System.Threading.Tasks.ValueTask>! Call) -> void
+LoadDotNet.Core.Workloads.Workload.Async.Call.get -> System.Func<System.Threading.Tasks.ValueTask>!
+LoadDotNet.Core.Workloads.Workload.Async.Call.init -> void
+LoadDotNet.Core.Workloads.Workload.Async.Deconstruct(out System.Func<System.Threading.Tasks.ValueTask>! Call) -> void
+LoadDotNet.Core.Workloads.Workload.Async.Equals(LoadDotNet.Core.Workloads.Workload.Async? other) -> bool
+LoadDotNet.Core.Workloads.Workload.Sync
+LoadDotNet.Core.Workloads.Workload.Sync.Call.get -> System.Action!
+LoadDotNet.Core.Workloads.Workload.Sync.Call.init -> void
+LoadDotNet.Core.Workloads.Workload.Sync.Deconstruct(out System.Action! Call) -> void
+LoadDotNet.Core.Workloads.Workload.Sync.Equals(LoadDotNet.Core.Workloads.Workload.Sync? other) -> bool
+LoadDotNet.Core.Workloads.Workload.Sync.Sync(System.Action! Call) -> void
+LoadDotNet.Core.Workloads.Workload.Workload(LoadDotNet.Core.Workloads.Workload! original) -> void
+abstract LoadDotNet.Core.Workloads.Workload.<Clone>$() -> LoadDotNet.Core.Workloads.Workload!
+const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 1 -> int
+override LoadDotNet.Core.Recording.TimelineSecond.GetHashCode() -> int
+override LoadDotNet.Core.Reporting.LoadReport.Equals(object? obj) -> bool
+override LoadDotNet.Core.Reporting.LoadReport.GetHashCode() -> int
+override LoadDotNet.Core.Reporting.LoadReport.ToString() -> string!
+override LoadDotNet.Core.Reporting.MetricDefinition.Equals(object? obj) -> bool
+override LoadDotNet.Core.Reporting.MetricDefinition.GetHashCode() -> int
+override LoadDotNet.Core.Reporting.MetricDefinition.ToString() -> string!
+override LoadDotNet.Core.Running.LoadProfile.Equals(object? obj) -> bool
+override LoadDotNet.Core.Running.LoadProfile.GetHashCode() -> int
+override LoadDotNet.Core.Running.LoadProfile.ToString() -> string!
+override LoadDotNet.Core.Workloads.Workload.Async.<Clone>$() -> LoadDotNet.Core.Workloads.Workload.Async!
+override LoadDotNet.Core.Workloads.Workload.Async.Equals(object? obj) -> bool
+override LoadDotNet.Core.Workloads.Workload.Async.GetHashCode() -> int
+override LoadDotNet.Core.Workloads.Workload.Async.ToString() -> string!
+override LoadDotNet.Core.Workloads.Workload.Equals(object? obj) -> bool
+override LoadDotNet.Core.Workloads.Workload.GetHashCode() -> int
+override LoadDotNet.Core.Workloads.Workload.Sync.<Clone>$() -> LoadDotNet.Core.Workloads.Workload.Sync!
+override LoadDotNet.Core.Workloads.Workload.Sync.Equals(object? obj) -> bool
+override LoadDotNet.Core.Workloads.Workload.Sync.GetHashCode() -> int
+override LoadDotNet.Core.Workloads.Workload.Sync.ToString() -> string!
+override LoadDotNet.Core.Workloads.Workload.ToString() -> string!
+override sealed LoadDotNet.Core.Workloads.Workload.Async.Equals(LoadDotNet.Core.Workloads.Workload? other) -> bool
+override sealed LoadDotNet.Core.Workloads.Workload.Sync.Equals(LoadDotNet.Core.Workloads.Workload? other) -> bool
+static LoadDotNet.Core.Recording.TimelineSecond.operator !=(LoadDotNet.Core.Recording.TimelineSecond left, LoadDotNet.Core.Recording.TimelineSecond right) -> bool
+static LoadDotNet.Core.Recording.TimelineSecond.operator ==(LoadDotNet.Core.Recording.TimelineSecond left, LoadDotNet.Core.Recording.TimelineSecond right) -> bool
+static LoadDotNet.Core.Reporting.LoadMetrics.All.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Reporting.MetricDefinition!>!
+static LoadDotNet.Core.Reporting.LoadReport.From(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> LoadDotNet.Core.Reporting.LoadReport!
+static LoadDotNet.Core.Reporting.LoadReport.TryParse(string? json, out LoadDotNet.Core.Reporting.LoadReport? report) -> bool
+static LoadDotNet.Core.Reporting.LoadReport.operator !=(LoadDotNet.Core.Reporting.LoadReport? left, LoadDotNet.Core.Reporting.LoadReport? right) -> bool
+static LoadDotNet.Core.Reporting.LoadReport.operator ==(LoadDotNet.Core.Reporting.LoadReport? left, LoadDotNet.Core.Reporting.LoadReport? right) -> bool
+static LoadDotNet.Core.Reporting.MetricDefinition.operator !=(LoadDotNet.Core.Reporting.MetricDefinition? left, LoadDotNet.Core.Reporting.MetricDefinition? right) -> bool
+static LoadDotNet.Core.Reporting.MetricDefinition.operator ==(LoadDotNet.Core.Reporting.MetricDefinition? left, LoadDotNet.Core.Reporting.MetricDefinition? right) -> bool
+static LoadDotNet.Core.Running.LoadProfile.operator !=(LoadDotNet.Core.Running.LoadProfile? left, LoadDotNet.Core.Running.LoadProfile? right) -> bool
+static LoadDotNet.Core.Running.LoadProfile.operator ==(LoadDotNet.Core.Running.LoadProfile? left, LoadDotNet.Core.Running.LoadProfile? right) -> bool
+static LoadDotNet.Core.Workloads.Workload.Async.operator !=(LoadDotNet.Core.Workloads.Workload.Async? left, LoadDotNet.Core.Workloads.Workload.Async? right) -> bool
+static LoadDotNet.Core.Workloads.Workload.Async.operator ==(LoadDotNet.Core.Workloads.Workload.Async? left, LoadDotNet.Core.Workloads.Workload.Async? right) -> bool
+static LoadDotNet.Core.Workloads.Workload.Sync.operator !=(LoadDotNet.Core.Workloads.Workload.Sync? left, LoadDotNet.Core.Workloads.Workload.Sync? right) -> bool
+static LoadDotNet.Core.Workloads.Workload.Sync.operator ==(LoadDotNet.Core.Workloads.Workload.Sync? left, LoadDotNet.Core.Workloads.Workload.Sync? right) -> bool
+static LoadDotNet.Core.Workloads.Workload.operator !=(LoadDotNet.Core.Workloads.Workload? left, LoadDotNet.Core.Workloads.Workload? right) -> bool
+static LoadDotNet.Core.Workloads.Workload.operator ==(LoadDotNet.Core.Workloads.Workload? left, LoadDotNet.Core.Workloads.Workload? right) -> bool
+virtual LoadDotNet.Core.Workloads.Workload.EqualityContract.get -> System.Type!
+virtual LoadDotNet.Core.Workloads.Workload.Equals(LoadDotNet.Core.Workloads.Workload? other) -> bool
+virtual LoadDotNet.Core.Workloads.Workload.PrintMembers(System.Text.StringBuilder! builder) -> bool
+~override LoadDotNet.Core.Recording.TimelineSecond.Equals(object obj) -> bool
+~override LoadDotNet.Core.Recording.TimelineSecond.ToString() -> string

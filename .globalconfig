@@ -1,0 +1,4 @@
+is_global = true
+
+# A malformed CodeMetricsConfig.txt would silently switch the complexity gate off.
+dotnet_diagnostic.CA1509.severity = error

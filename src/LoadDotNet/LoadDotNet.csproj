@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>LoadDotNet</PackageId>
+    <Description>Load testing for BenchmarkDotNet: run the same [Benchmark] method under concurrent load and get throughput, latency percentiles and errors in the BenchmarkDotNet summary. The version matches the BenchmarkDotNet version it runs on.</Description>
+    <Authors>Krzysztof Kołodziejczak</Authors>
+    <PackageTags>benchmark;benchmarking;load-testing;performance;latency;throughput;benchmarkdotnet</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/kkolodziejczak/LoadDotNet</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <!-- The binder emits IL at run time. -->
+    <IsAotCompatible>false</IsAotCompatible>
+    <IsTrimmable>false</IsTrimmable>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);PackCoreAssembly</TargetsForTfmSpecificBuildOutput>
+    <TargetsForTfmSpecificDebugSymbolsInPackage>$(TargetsForTfmSpecificDebugSymbolsInPackage);PackCoreSymbols</TargetsForTfmSpecificDebugSymbolsInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The core ships inside this package, not as a package of its own. -->
+    <ProjectReference Include="..\LoadDotNet.Core\LoadDotNet.Core.csproj" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <Target Name="FindCoreAssembly" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <CoreAssembly Include="@(ReferenceCopyLocalPaths->WithMetadataValue('Filename', 'LoadDotNet.Core')->WithMetadataValue('Extension', '.dll'))" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="PackCoreAssembly" DependsOnTargets="FindCoreAssembly">
+    <ItemGroup>
+      <BuildOutputInPackage Include="@(CoreAssembly);@(CoreAssembly->'%(RootDir)%(Directory)%(Filename).xml')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="PackCoreSymbols" DependsOnTargets="FindCoreAssembly">
+    <ItemGroup>
+      <TfmSpecificDebugSymbolsFile Include="@(CoreAssembly->'%(RootDir)%(Directory)%(Filename).pdb')" TargetFramework="$(TargetFramework)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

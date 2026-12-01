@@ -1,0 +1,17 @@
+P:System.DateTime.Now;Use the injected TimeProvider.
+P:System.DateTime.UtcNow;Use the injected TimeProvider.
+P:System.DateTimeOffset.Now;Use the injected TimeProvider.
+P:System.DateTimeOffset.UtcNow;Use the injected TimeProvider.
+M:System.Diagnostics.Stopwatch.GetTimestamp;Use the injected TimeProvider.
+M:System.Diagnostics.Stopwatch.StartNew;Use the injected TimeProvider.
+M:System.Random.#ctor;Pass a seeded Random or an injected source.
+P:System.Random.Shared;Pass a seeded Random or an injected source.
+T:System.IO.File;Files are read and written only by the BenchmarkDotNet adapter.
+T:System.IO.FileInfo;Files are read and written only by the BenchmarkDotNet adapter.
+T:System.IO.Directory;Files are read and written only by the BenchmarkDotNet adapter.
+M:System.Environment.GetEnvironmentVariable(System.String);Read settings once at the edge and pass them in.
+P:System.Environment.ProcessorCount;Read machine facts once at the edge and pass them in.
+M:System.Threading.Thread.Sleep(System.Int32);Wait on a signal or a TimeProvider timer.
+M:System.Threading.Thread.Sleep(System.TimeSpan);Wait on a signal or a TimeProvider timer.
+M:System.Threading.Tasks.Task.Delay(System.Int32);Pass the injected TimeProvider.
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Pass the injected TimeProvider.

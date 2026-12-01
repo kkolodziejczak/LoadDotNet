@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\LoadDotNet.Tests.Benchmarks\LoadDotNet.Tests.Benchmarks.csproj" />
+  </ItemGroup>
+
+</Project>
