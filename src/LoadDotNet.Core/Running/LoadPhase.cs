@@ -48,6 +48,7 @@ public sealed class LoadPhase
 
         using var gate = new StartGate(_profile.Workers);
         var workers = StartWorkers(gate, cancellationToken);
+        // Stryker disable once Statement : timing rule (no worker starts late into the window); a test would need control over thread start-up.
         gate.WaitForAll();
         _observer.WindowOpening();
         gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time.TimestampFrequency));
@@ -68,12 +69,14 @@ public sealed class LoadPhase
             foreach (var recorder in _recorders) workers.Add(StartWorker(workers.Count, recorder, gate, cancellationToken));
             return [.. workers];
         }
+        // Stryker disable Statement,Block : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
         catch
         {
             gate.Abort();
             Task.WaitAll([.. workers], CancellationToken.None);
             throw;
         }
+        // Stryker restore Statement,Block
     }
 
     private Task StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken) => _workload.Match(

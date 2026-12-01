@@ -86,6 +86,7 @@ public sealed class LatencyHistogram
     {
         if (value < SubBucketCount) return (0, (int)value);
         var shift = 63 - BitOperations.LeadingZeroCount((ulong)value) - SubBucketBits;
+        // Stryker disable once Bitwise : value is at least 128 here, so >> and >>> give the same result (equivalent mutant).
         return (shift + 1, (int)(value >> shift) - SubBucketCount);
     }
 
