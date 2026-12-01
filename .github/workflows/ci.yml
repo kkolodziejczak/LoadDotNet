@@ -46,6 +46,13 @@ jobs:
       - name: Pack
         run: dotnet pack src/LoadDotNet --configuration Release --no-build --output artifacts/pkg
 
+      # The release-only scripts, exercised on every push so a release tag never runs untested code.
+      - name: Release scripts
+        shell: pwsh
+        run: |
+          ./scripts/Test-ReleasePackage.ps1 -Version (dotnet msbuild src/LoadDotNet/LoadDotNet.csproj -getProperty:Version) -Folder artifacts/pkg
+          ./scripts/Test-ReleaseScripts.ps1
+
       - name: Upload package
         if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

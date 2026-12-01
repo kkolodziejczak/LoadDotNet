@@ -137,38 +137,18 @@ jobs:
           name: signed-release
           path: artifacts/release
 
-      - name: Verify and hash
+      - name: Verify the signatures
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:SIGNER_THUMBPRINT)) { throw 'The signing job reported no certificate thumbprint.' }
           ./scripts/Test-ReleasePackage.ps1 -Version $env:VERSION -Folder artifacts/release -ExpectedSignerThumbprint $env:SIGNER_THUMBPRINT
-          foreach ($asset in Get-ChildItem artifacts/release -File | Where-Object Extension -in '.nupkg', '.snupkg') {
-            $hash = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($asset.Name)" | Set-Content -LiteralPath "$($asset.FullName).sha256" -NoNewline
-          }
 
-      - name: Create the draft release
+      # The same script CI runs in dry-run mode on every push (scripts/Test-ReleaseScripts.ps1).
+      - name: Hash and draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: |
-          $assets = @(Get-ChildItem artifacts/release -File | ForEach-Object FullName)
-          $notes = ".github/release-notes/$env:GITHUB_REF_NAME.md"
-          # A rerun replaces the files of the draft it made before; a published release is never touched.
-          $existing = gh release view $env:GITHUB_REF_NAME --json isDraft 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            if (-not ($existing | ConvertFrom-Json).isDraft) { throw "Release $env:GITHUB_REF_NAME is already published." }
-            gh release upload $env:GITHUB_REF_NAME @assets --clobber
-            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE." }
-            gh release edit $env:GITHUB_REF_NAME --notes-file $notes
-          }
-          else {
-            $arguments = @($env:GITHUB_REF_NAME) + $assets + @('--draft', '--verify-tag', '--title', "LoadDotNet $env:GITHUB_REF_NAME", '--notes-file', $notes)
-            # A version with a label (0.15.8-alpha.1) is a prerelease on GitHub too.
-            if ($env:VERSION.Contains('-')) { $arguments += '--prerelease' }
-            gh release create @arguments
-          }
-          if ($LASTEXITCODE -ne 0) { throw "Creating or updating draft release $env:GITHUB_REF_NAME failed with exit code $LASTEXITCODE." }
+        run: ./scripts/New-DraftRelease.ps1 -Tag $env:GITHUB_REF_NAME -Version $env:VERSION -Folder artifacts/release
 
   publish:
     name: Push the signed package to nuget.org

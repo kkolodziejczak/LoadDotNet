@@ -2,10 +2,22 @@
 
 ## Releasing
 
-A release is a version tag (`v0.15.8`, or `v0.15.8.1` for our own fixes) whose number matches `Version` in
-`Directory.Build.props`, with its notes in `.github/release-notes/<tag>.md`. The tag runs `.github/workflows/release.yml`:
-tests, pack, signing through gh-release-signing, and a draft GitHub release. Publishing that draft pushes the
-signed package to nuget.org. Never push a release tag or publish a draft without the owner's go.
+A release is a version tag whose number matches the package version, which `Directory.Build.props` builds from
+`BenchmarkDotNetVersion`, `LoadDotNetRevision` (our own fixes: `0.15.8.1`) and `LoadDotNetPrerelease`
+(`0.15.8-alpha.1`; empty for a release). The tag runs `.github/workflows/release.yml`: tests, pack, signing
+through gh-release-signing, and a draft GitHub release (a prerelease when the version has a label). Publishing that
+draft runs the same workflow again, which pushes the signed package and its symbols to nuget.org.
+Never push a release tag or publish a draft without the owner's go.
+
+Steps:
+
+1. Set the version in `Directory.Build.props` and add `.github/release-notes/v<version>.md`; commit and push to
+   `master`.
+2. Wait for CI on that commit to pass. Its "Release scripts" step checks the package and runs the draft step in
+   dry-run mode, so the release-only code is tested before the tag.
+3. Push the tag (`git tag -a v<version> -m "LoadDotNet <version>"`, then `git push origin v<version>`) and start the
+   approval for the owner at once (below).
+4. When the run has drafted the release, tell the owner; they publish it. Follow the publish run to its end.
 
 ### Starting the approval for the owner
 

@@ -45,8 +45,8 @@ try {
     if ($dependency.Count -ne 1 -or $dependency[0].version -ne "[$benchmarkDotNetVersion]") {
         throw "The package depends on BenchmarkDotNet '$($dependency.version -join "', '")'; expected exactly [$benchmarkDotNetVersion]."
     }
-    $assemblies = 'LoadDotNet.dll', 'LoadDotNet.Core.dll' | ForEach-Object { Join-Path $unpacked "lib\net10.0\$_" }
-    $documents = 'LoadDotNet.xml', 'LoadDotNet.Core.xml' | ForEach-Object { Join-Path $unpacked "lib\net10.0\$_" }
+    $assemblies = 'LoadDotNet.dll', 'LoadDotNet.Core.dll' | ForEach-Object { Join-Path $unpacked "lib/net10.0/$_" }
+    $documents = 'LoadDotNet.xml', 'LoadDotNet.Core.xml' | ForEach-Object { Join-Path $unpacked "lib/net10.0/$_" }
     foreach ($required in $assemblies + $documents + (Join-Path $unpacked 'README.md'), (Join-Path $unpacked 'LICENSE')) {
         if (-not (Test-Path -LiteralPath $required)) { throw "The package has no $($required.Substring($unpacked.Length + 1))." }
     }
