@@ -1,15 +1,16 @@
 namespace LoadDotNet.Core.Running;
 
 /// <summary>
-/// Closed model: <see cref="Workers"/> callers, each calling back to back for <see cref="Duration"/>. With a
-/// <see cref="RampUp"/>, the workers start one after another across it instead of all at once.
+/// How a phase loads the code under test. Closed model, the default: <see cref="Workers"/> callers, each calling back
+/// to back for <see cref="Duration"/>. Open model, with a <see cref="Rate"/>: calls arrive at that rate whether or not
+/// earlier ones finished, and <see cref="Workers"/> is how many may run at once.
 /// </summary>
 public sealed record LoadProfile
 {
     private readonly TimeSpan _drainTimeout = TimeSpan.FromSeconds(10);
     private readonly TimeSpan _rampUp;
 
-    /// <summary>Creates a closed-model profile.</summary>
+    /// <summary>Creates a closed-model profile; set <see cref="Rate"/> for the open model.</summary>
     /// <param name="workers">Concurrent callers; at least 1.</param>
     /// <param name="duration">Measured window; longer than zero.</param>
     public LoadProfile(int workers, TimeSpan duration)
@@ -20,16 +21,20 @@ public sealed record LoadProfile
         Duration = duration;
     }
 
-    /// <summary>Concurrent callers.</summary>
+    /// <summary>Concurrent callers: in the open model, the most calls in flight at once.</summary>
     public int Workers { get; }
+
+    /// <summary>Open model: the target rate calls arrive at. Null, the default, for the closed model.</summary>
+    public ArrivalRate? Rate { get; init; }
 
     /// <summary>Measured window. No call starts after it ends.</summary>
     public TimeSpan Duration { get; }
 
     /// <summary>
-    /// The start of the window over which the workers start, evenly spaced: worker i of n starts at i/n of it. Calls
-    /// in it count for latency and errors but not for throughput, which is measured after it. Default zero (all
-    /// start together); not negative, and shorter than <see cref="Duration"/>.
+    /// The start of the window over which the load builds up. Closed model: the workers start evenly spaced, worker i
+    /// of n at i/n of it. Open model: the rate rises linearly from 0 to <see cref="Rate"/>. Calls in it count for
+    /// latency and errors but not for throughput, which is measured after it. Default zero; not negative, and shorter
+    /// than <see cref="Duration"/>.
     /// </summary>
     public TimeSpan RampUp
     {

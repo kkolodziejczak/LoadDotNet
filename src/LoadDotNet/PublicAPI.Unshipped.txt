@@ -11,6 +11,8 @@ LoadDotNet.LoadTestAttribute.DrainTimeoutSeconds.set -> void
 LoadDotNet.LoadTestAttribute.DurationSeconds.get -> double
 LoadDotNet.LoadTestAttribute.DurationSeconds.set -> void
 LoadDotNet.LoadTestAttribute.LoadTestAttribute() -> void
+LoadDotNet.LoadTestAttribute.MaxDroppedRatio.get -> double
+LoadDotNet.LoadTestAttribute.MaxDroppedRatio.set -> void
 LoadDotNet.LoadTestAttribute.MaxErrorRatio.get -> double
 LoadDotNet.LoadTestAttribute.MaxErrorRatio.set -> void
 LoadDotNet.LoadTestAttribute.MaxLatencyMilliseconds.get -> double
@@ -21,12 +23,16 @@ LoadDotNet.LoadTestAttribute.MaxP90Milliseconds.get -> double
 LoadDotNet.LoadTestAttribute.MaxP90Milliseconds.set -> void
 LoadDotNet.LoadTestAttribute.MaxP99Milliseconds.get -> double
 LoadDotNet.LoadTestAttribute.MaxP99Milliseconds.set -> void
+LoadDotNet.LoadTestAttribute.MaxQueue.get -> int
+LoadDotNet.LoadTestAttribute.MaxQueue.set -> void
 LoadDotNet.LoadTestAttribute.MinOpsPerSecond.get -> double
 LoadDotNet.LoadTestAttribute.MinOpsPerSecond.set -> void
 LoadDotNet.LoadTestAttribute.Name.get -> string?
 LoadDotNet.LoadTestAttribute.Name.set -> void
 LoadDotNet.LoadTestAttribute.RampUpSeconds.get -> double
 LoadDotNet.LoadTestAttribute.RampUpSeconds.set -> void
+LoadDotNet.LoadTestAttribute.TargetRps.get -> double
+LoadDotNet.LoadTestAttribute.TargetRps.set -> void
 LoadDotNet.LoadTestAttribute.WarmupSeconds.get -> double
 LoadDotNet.LoadTestAttribute.WarmupSeconds.set -> void
 LoadDotNet.LoadTestAttribute.Workers.get -> int

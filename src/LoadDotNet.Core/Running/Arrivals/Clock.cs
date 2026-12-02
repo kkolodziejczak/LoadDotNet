@@ -1,0 +1,27 @@
+namespace LoadDotNet.Core.Running.Arrivals;
+
+/// <summary>Conversions and waits on a <see cref="TimeProvider"/>'s timestamps.</summary>
+internal static class Clock
+{
+    public static long Ticks(TimeSpan span, TimeProvider time) => Ticks(span.TotalSeconds, time);
+
+    public static long Ticks(double seconds, TimeProvider time) => (long)(seconds * time.TimestampFrequency);
+
+    /// <summary>
+    /// Waits on the clock's own timer until <paramref name="timestamp"/>; completes at once when it has passed.
+    /// Cancellation ends the wait early without an exception: the caller sees the token and stops.
+    /// </summary>
+    public static async Task Delay(long timestamp, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var remaining = timestamp - time.GetTimestamp();
+        if (remaining <= 0) return;
+        await Task.Delay(TimeSpan.FromSeconds((double)remaining / time.TimestampFrequency), time, cancellationToken)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    /// <summary>Spins until <paramref name="timestamp"/>: for waits of microseconds, too short to sleep.</summary>
+    public static void SpinUntil(long timestamp, TimeProvider time)
+    {
+        while (time.GetTimestamp() < timestamp) Thread.SpinWait(10);
+    }
+}

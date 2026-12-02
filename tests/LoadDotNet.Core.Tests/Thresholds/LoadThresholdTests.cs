@@ -62,6 +62,35 @@ public class LoadThresholdTests
     }
 
     [Fact]
+    public void Dropped_arrivals_above_their_limit_fail_naming_how_many()
+    {
+        var result = Overloaded();
+
+        var violation = new DroppedRatioLimit(0).Check(result, 1);
+
+        Assert.NotNull(violation);
+        Assert.Contains($"{result.Dropped:N0} of 1,000 arrivals", violation, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Dropped_arrivals_at_their_limit_pass()
+    {
+        var result = Overloaded();
+
+        Assert.Null(new DroppedRatioLimit((double)result.Dropped!.Value / 1_000).Check(result, 1));
+    }
+
+    [Fact]
+    public void The_closed_model_passes_any_dropped_limit() =>
+        Assert.Null(new DroppedRatioLimit(0).Check(Run(new Calls(_time).Taking(HundredMicroseconds)), 1));
+
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(1.1)]
+    public void A_dropped_ratio_limit_is_between_zero_and_one(double limit) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DroppedRatioLimit(limit));
+
+    [Fact]
     public void No_errors_pass_a_zero_error_limit() =>
         Assert.Null(new ErrorRatioLimit(0).Check(Run(new Calls(_time).Taking(HundredMicroseconds)), 1));
 
@@ -81,6 +110,14 @@ public class LoadThresholdTests
     [InlineData(1.1)]
     public void An_error_ratio_limit_is_between_zero_and_one(double limit) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new ErrorRatioLimit(limit));
+
+    /// <summary>1,000 arrivals in a second for one worker whose calls take 2 ms: about half are dropped.</summary>
+    private static LoadPhaseResult Overloaded()
+    {
+        var time = ManualTime.Ticking(TimeSpan.FromTicks(10));
+        var profile = new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) };
+        return new LoadPhase(new Calls(time).Taking(TimeSpan.FromMilliseconds(2)), profile, time).Run(TestContext.Current.CancellationToken);
+    }
 
     private LoadPhaseResult Run(Workload workload) =>
         new LoadPhase(workload, new LoadProfile(1, TimeSpan.FromSeconds(1)), _time).Run(TestContext.Current.CancellationToken);

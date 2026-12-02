@@ -5,9 +5,10 @@ namespace LoadDotNet.Core.Running;
 /// <summary>What a <see cref="LoadPhase"/> measured. Abandoned workers are left out.</summary>
 public sealed class LoadPhaseResult
 {
-    private LoadPhaseResult(TimeSpan window, TimeSpan rampUp, TimeSpan elapsed, int abandonedWorkers, long errors, long steadyOperations,
+    private LoadPhaseResult(TimeSpan window, TimeSpan rampUp, TimeSpan elapsed, int abandonedWorkers, long? dropped, long errors, long steadyOperations,
         LatencyHistogram latency, TimelineSecond[] timeline)
     {
+        Dropped = dropped;
         Window = window;
         RampUp = rampUp;
         SteadyOperations = steadyOperations;
@@ -31,6 +32,12 @@ public sealed class LoadPhaseResult
     /// <summary>Workers still inside a call when the drain timeout ran out.</summary>
     public int AbandonedWorkers { get; }
 
+    /// <summary>
+    /// Open model: calls that were due while every worker was busy and the queue was full, so they never ran. Null for
+    /// the closed model, which never drops a call.
+    /// </summary>
+    public long? Dropped { get; }
+
     /// <summary>Calls, failed ones included.</summary>
     public long Operations { get; }
 
@@ -43,20 +50,20 @@ public sealed class LoadPhaseResult
     /// <summary>Latency of each successful call, in nanoseconds.</summary>
     public LatencyHistogram LatencyNanoseconds { get; }
 
-    /// <summary>One entry per second of the window, by the second each call started in.</summary>
+    /// <summary>One entry per second of the window, by the second each call was due in.</summary>
     public IReadOnlyList<TimelineSecond> Timeline { get; }
 
     /// <summary>Operations per second across all workers after the ramp-up, failed calls included.</summary>
     /// <param name="operationsPerInvoke">Operations one call performs; at least 1.</param>
     public double OperationsPerSecond(long operationsPerInvoke) => SteadyOperations * operationsPerInvoke / (Window - RampUp).TotalSeconds;
 
-    internal static LoadPhaseResult Merge(WorkerRecorder[] recorders, int abandonedWorkers, LoadProfile profile, TimeSpan elapsed)
+    internal static LoadPhaseResult Merge(WorkerRecorder[] recorders, int abandonedWorkers, long? dropped, LoadProfile profile, TimeSpan elapsed)
     {
         var latency = new LatencyHistogram();
         foreach (var recorder in recorders) latency.Add(recorder.Latency);
         var seconds = (int)Math.Ceiling(profile.Duration.TotalSeconds);
         var timeline = Enumerable.Range(0, seconds).Select(second => SumOfSecond(recorders, second)).ToArray();
-        return new LoadPhaseResult(profile.Duration, profile.RampUp, elapsed, abandonedWorkers, recorders.Sum(recorder => recorder.Errors),
+        return new LoadPhaseResult(profile.Duration, profile.RampUp, elapsed, abandonedWorkers, dropped, recorders.Sum(recorder => recorder.Errors),
             recorders.Sum(recorder => recorder.SteadyOperations), latency, timeline);
     }
 

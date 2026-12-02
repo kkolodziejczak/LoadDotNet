@@ -4,6 +4,8 @@
     <Description>BenchmarkDotNet-free load engine of LoadDotNet: workers, schedules, latency recording and the result payload.</Description>
     <IsAotCompatible>false</IsAotCompatible>
     <IsTrimmable>false</IsTrimmable>
+    <!-- The source-generated P/Invoke of the Windows high-resolution timer needs it. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

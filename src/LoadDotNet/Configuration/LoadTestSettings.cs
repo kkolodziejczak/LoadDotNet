@@ -25,6 +25,10 @@ internal sealed record LoadTestSettings
 
     public double RampUpSeconds { get; init; }
 
+    public double TargetRps { get; init; }
+
+    public int MaxQueue { get; init; }
+
     public double MaxP50Milliseconds { get; init; }
 
     public double MaxP90Milliseconds { get; init; }
@@ -37,11 +41,16 @@ internal sealed record LoadTestSettings
 
     public double MaxErrorRatio { get; init; }
 
+    public double MaxDroppedRatio { get; init; }
+
     public bool AllowAbandonedWorkers { get; init; }
 
-    /// <summary>"Load-16w", plus every timing setting that differs from its default: "Load-16w-30s".</summary>
+    /// <summary>
+    /// "Load-16w", or "Load-2000rps-16w" for the open model, plus every timing setting that differs from its default:
+    /// "Load-16w-30s".
+    /// </summary>
     public string DefaultJobName() => string.Create(CultureInfo.InvariantCulture,
-        $"Load-{Workers}w{Suffix(DurationSeconds, Default.DurationSeconds, "s")}{Suffix(WarmupSeconds, Default.WarmupSeconds, "s-warmup")}{Suffix(DrainTimeoutSeconds, Default.DrainTimeoutSeconds, "s-drain")}{Suffix(RampUpSeconds, Default.RampUpSeconds, "s-ramp")}");
+        $"Load-{(TargetRps > 0 ? $"{TargetRps}rps-" : "")}{Workers}w{Suffix(DurationSeconds, Default.DurationSeconds, "s")}{Suffix(WarmupSeconds, Default.WarmupSeconds, "s-warmup")}{Suffix(DrainTimeoutSeconds, Default.DrainTimeoutSeconds, "s-drain")}{Suffix(RampUpSeconds, Default.RampUpSeconds, "s-ramp")}");
 
     private static string Suffix(double value, double defaultValue, string unit) =>
         value == defaultValue ? "" : string.Create(CultureInfo.InvariantCulture, $"-{value}{unit}");
@@ -64,8 +73,12 @@ internal sealed record LoadTestSettings
         (WarmupSeconds is 0 or (>= 0.001 and <= MaxSeconds), "WarmupSeconds must be 0 (no warmup) or from 0.001 to 86,400 (one day)."),
         (DrainTimeoutSeconds is >= 0 and <= MaxSeconds, "DrainTimeoutSeconds must be from 0 to 86,400 (one day)."),
         (RampUpSeconds >= 0 && RampUpSeconds < DurationSeconds, "RampUpSeconds must be from 0 (no ramp-up) to less than DurationSeconds."),
+        (TargetRps is >= 0 and <= ArrivalRate.MaxPerSecond, "TargetRps must be 0 (closed model: workers call back to back) or up to 10,000,000."),
+        (MaxQueue >= 0, "MaxQueue must be 0 (the default queue) or more."),
+        (MaxQueue == 0 || TargetRps > 0, "MaxQueue applies only to the open model: set TargetRps, or remove MaxQueue."),
         .. Limits().Select(limit => (limit.Value >= 0 && double.IsFinite(limit.Value), $"{limit.Name} must be 0 (no limit) or more.")),
         (MaxErrorRatio is >= 0 and <= 1, "MaxErrorRatio must be from 0 (no failed call allowed) to 1 (any number of failed calls)."),
+        (MaxDroppedRatio is >= 0 and <= 1, "MaxDroppedRatio must be from 0 (no dropped arrival allowed) to 1 (any number of dropped arrivals)."),
     ];
 
     /// <summary>The limits a measured phase must stay within, each with the setting that asked for it.</summary>
@@ -75,6 +88,7 @@ internal sealed record LoadTestSettings
             if (milliseconds > 0) yield return (new LatencyLimit(percentile, TimeSpan.FromMilliseconds(milliseconds)), Setting(name, milliseconds));
         if (MinOpsPerSecond > 0) yield return (new ThroughputFloor(MinOpsPerSecond), Setting(nameof(MinOpsPerSecond), MinOpsPerSecond));
         yield return (new ErrorRatioLimit(MaxErrorRatio), Setting(nameof(MaxErrorRatio), MaxErrorRatio));
+        yield return (new DroppedRatioLimit(MaxDroppedRatio), Setting(nameof(MaxDroppedRatio), MaxDroppedRatio));
     }
 
     private static string Setting(string name, double value) => string.Create(CultureInfo.InvariantCulture, $"{name} = {value}");
@@ -84,8 +98,11 @@ internal sealed record LoadTestSettings
     /// <summary>The warmup runs at full load, without the ramp-up: it exists to get the code under test warm.</summary>
     public LoadProfile? WarmupProfile() => WarmupSeconds > 0 ? Profile(WarmupSeconds) : null;
 
-    private LoadProfile Profile(double seconds) =>
-        new(Workers, TimeSpan.FromSeconds(seconds)) { DrainTimeout = TimeSpan.FromSeconds(DrainTimeoutSeconds) };
+    private LoadProfile Profile(double seconds) => new(Workers, TimeSpan.FromSeconds(seconds))
+    {
+        DrainTimeout = TimeSpan.FromSeconds(DrainTimeoutSeconds),
+        Rate = TargetRps > 0 ? new ArrivalRate(TargetRps) { MaxQueue = MaxQueue } : null,
+    };
 
     private (double Percentile, string Name, double Milliseconds)[] LatencyLimits() =>
     [
@@ -101,6 +118,8 @@ internal sealed record LoadTestSettings
     private (string Name, object Value, object DefaultValue)[] Entries() =>
     [
         (nameof(Workers), Workers, Default.Workers),
+        (nameof(TargetRps), TargetRps, Default.TargetRps),
+        (nameof(MaxQueue), MaxQueue, Default.MaxQueue),
         (nameof(DurationSeconds), DurationSeconds, Default.DurationSeconds),
         (nameof(WarmupSeconds), WarmupSeconds, Default.WarmupSeconds),
         (nameof(DrainTimeoutSeconds), DrainTimeoutSeconds, Default.DrainTimeoutSeconds),
@@ -111,6 +130,7 @@ internal sealed record LoadTestSettings
         (nameof(MaxLatencyMilliseconds), MaxLatencyMilliseconds, Default.MaxLatencyMilliseconds),
         (nameof(MinOpsPerSecond), MinOpsPerSecond, Default.MinOpsPerSecond),
         (nameof(MaxErrorRatio), MaxErrorRatio, Default.MaxErrorRatio),
+        (nameof(MaxDroppedRatio), MaxDroppedRatio, Default.MaxDroppedRatio),
         (nameof(AllowAbandonedWorkers), AllowAbandonedWorkers, Default.AllowAbandonedWorkers),
     ];
 }

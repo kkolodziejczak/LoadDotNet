@@ -18,6 +18,8 @@ public static class LoadMetrics
             source => source.Result.LatencyNanoseconds.Max),
         new(new("LoadDotNet.Errors", "Errors", "Calls that failed; counted, not timed", MetricUnit.Count, false, 5),
             source => source.Result.Errors),
+        new(new("LoadDotNet.Dropped", "Dropped", "Open model: calls due while every worker was busy and the queue was full, so never made", MetricUnit.Count, false, 6),
+            source => source.Result.Dropped),
     ];
 
     /// <summary>Every metric, in report order.</summary>
@@ -26,7 +28,10 @@ public static class LoadMetrics
     internal static IEnumerable<KeyValuePair<string, double>> Measure(LoadPhaseResult result, long operationsPerInvoke)
     {
         var source = new MetricSource(result, operationsPerInvoke);
-        return Catalog.Select(metric => KeyValuePair.Create(metric.Definition.Id, metric.Measure(source)));
+        return Catalog
+            .Select(metric => (metric.Definition.Id, Value: metric.Measure(source)))
+            .Where(metric => metric.Value is not null)
+            .Select(metric => KeyValuePair.Create(metric.Id, metric.Value!.Value));
     }
 
     private static MeasuredMetric Percentile(string id, string displayName, string legend, double percentile, int order) =>
@@ -35,5 +40,7 @@ public static class LoadMetrics
 
     private sealed record MetricSource(LoadPhaseResult Result, long OperationsPerInvoke);
 
-    private sealed record MeasuredMetric(MetricDefinition Definition, Func<MetricSource, double> Measure);
+    /// <param name="Definition">What the metric means.</param>
+    /// <param name="Measure">The metric's value; null when it does not apply to this result, which then leaves it out.</param>
+    private sealed record MeasuredMetric(MetricDefinition Definition, Func<MetricSource, double?> Measure);
 }

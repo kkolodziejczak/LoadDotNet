@@ -24,6 +24,15 @@ public class LimitTests(BenchmarkRun run)
     }
 
     [Fact]
+    public void A_dropped_arrival_fails_an_open_model_case_by_default()
+    {
+        var report = run.Load("TakesFiveMilliseconds");
+
+        Assert.False(report.Success);
+        Assert.Matches(@"LoadDotNet: [\d,]+ of 500 arrivals were dropped \([\d.]+%\) because every worker was busy and the queue was full, above the limit of 0%\. \(MaxDroppedRatio = 0\)", run.Log);
+    }
+
+    [Fact]
     public void The_numbers_of_a_failed_case_are_still_in_the_log() =>
         Assert.Matches(@"// LoadDotNet: Ops/s [\d,]+, p50 .*, Errors [\d,]+", run.Log);
 

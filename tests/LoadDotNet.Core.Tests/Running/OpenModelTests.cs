@@ -1,0 +1,113 @@
+using LoadDotNet.Core.Running;
+using LoadDotNet.Core.Tests.TestDoubles;
+using LoadDotNet.Core.Workloads;
+
+namespace LoadDotNet.Core.Tests.Running;
+
+/// <summary>
+/// The open model on a clock that moves on 1 µs per read, so time passes while the pacer and the workers wait. Counts
+/// are fixed by the schedule, not by how fast the threads run: every arrival due in the window is either run or
+/// dropped. That clock races ahead of a busy thread pool, so tests that expect no drops give the queue room for every
+/// arrival.
+/// </summary>
+public class OpenModelTests
+{
+    private static readonly ArrivalRate RoomForAll = new(1_000) { MaxQueue = 2_000 };
+    private readonly ManualTime _time = ManualTime.Ticking(TimeSpan.FromTicks(10));
+
+    [Fact]
+    public void Every_arrival_due_in_the_window_is_called_when_the_queue_has_room()
+    {
+        var calls = new Calls(_time);
+
+        var result = Run(calls.Taking(TimeSpan.Zero), new LoadProfile(2, TimeSpan.FromSeconds(1)) { Rate = RoomForAll });
+
+        Assert.Equal(1_000, result.Operations);
+        Assert.Equal(calls.Count, result.Operations);
+        Assert.Equal(0, result.Dropped);
+    }
+
+    [Fact]
+    public void Async_workers_take_arrivals_too()
+    {
+        var calls = new Calls(_time);
+
+        var result = Run(calls.TakingAsync(TimeSpan.Zero), new LoadProfile(2, TimeSpan.FromSeconds(1)) { Rate = RoomForAll });
+
+        Assert.Equal(1_000, result.Operations);
+        Assert.Equal(0, result.Dropped);
+    }
+
+    [Fact]
+    public void A_ramp_up_raises_the_rate_linearly_and_throughput_counts_the_steady_part()
+    {
+        var profile = new LoadProfile(2, TimeSpan.FromSeconds(2)) { Rate = RoomForAll, RampUp = TimeSpan.FromSeconds(1) };
+
+        var result = Run(new Calls(_time).Taking(TimeSpan.Zero), profile);
+
+        Assert.Equal([500, 1_000], result.Timeline.Select(second => second.Operations));
+        Assert.Equal(1_000, result.OperationsPerSecond(operationsPerInvoke: 1));
+    }
+
+    [Fact]
+    public void Arrivals_beyond_a_full_queue_are_dropped_and_counted()
+    {
+        // The only worker takes the first arrival and stays in it until the window ends. The queue holds 5, plus 1
+        // for the arrival released early: 6 more run afterwards, and the remaining 993 are dropped.
+        var windowEnd = -1L;
+        var workload = new Workload.Sync(() =>
+        {
+            if (Interlocked.CompareExchange(ref windowEnd, _time.GetTimestamp() + 1_000_000_000, -1) != -1) return;
+            while (_time.GetTimestamp() < windowEnd) Thread.SpinWait(10);
+        });
+
+        var result = Run(workload, new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) { MaxQueue = 5 } });
+
+        Assert.Equal(7, result.Operations);
+        Assert.Equal(993, result.Dropped);
+    }
+
+    [Fact]
+    public void Latency_counts_from_when_a_call_was_due_so_time_spent_queued_counts()
+    {
+        // One worker, 2 ms per call, an arrival every 1 ms: the backlog grows and calls wait in the queue first.
+        var result = Run(new Calls(_time).Taking(TimeSpan.FromMilliseconds(2)), new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) });
+
+        Assert.Equal(1_000, result.Operations + result.Dropped);
+        Assert.True(result.Dropped > 0);
+        Assert.True(result.LatencyNanoseconds.ValueAtPercentile(50) > 2_500_000, $"p50 {result.LatencyNanoseconds.ValueAtPercentile(50)} ns");
+    }
+
+    [Fact]
+    public void Cancellation_stops_the_pacer_and_the_workers()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var calls = 0;
+        var workload = new Workload.Sync(() =>
+        {
+            if (++calls == 50) cancellation.Cancel();
+        });
+
+        var result = Run(workload, new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) }, cancellation.Token);
+
+        Assert.InRange(result.Operations, 50, 51);
+    }
+
+    [Fact]
+    public void The_closed_model_reports_no_drops() =>
+        Assert.Null(Run(new Calls(_time).Taking(TimeSpan.FromMilliseconds(1)), new LoadProfile(1, TimeSpan.FromSeconds(1))).Dropped);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(ArrivalRate.MaxPerSecond + 1)]
+    public void A_rate_is_positive_and_at_most_the_maximum(double perSecond) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ArrivalRate(perSecond));
+
+    [Fact]
+    public void A_queue_limit_is_not_negative() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ArrivalRate(1) { MaxQueue = -1 });
+
+    private LoadPhaseResult Run(Workload workload, LoadProfile profile, CancellationToken? cancellationToken = null) =>
+        new LoadPhase(workload, profile, _time).Run(cancellationToken ?? TestContext.Current.CancellationToken);
+}

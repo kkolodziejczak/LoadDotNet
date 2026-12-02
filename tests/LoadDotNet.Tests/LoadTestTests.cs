@@ -8,7 +8,7 @@ public class LoadTestTests(BenchmarkRun run)
 {
     public static TheoryData<string> LoadedMethods =>
     [
-        "Sum", "UsesParamsAndSetup", "TakesArguments", "TakesASpan", "AwaitsTask", "CompletesSynchronously", "Call", "FailsLater", "Ramped",
+        "Sum", "UsesParamsAndSetup", "TakesArguments", "TakesASpan", "AwaitsTask", "CompletesSynchronously", "Call", "FailsLater", "Ramped", "Paced",
     ];
 
     [Theory]
@@ -16,8 +16,9 @@ public class LoadTestTests(BenchmarkRun run)
     public void A_load_row_reports_every_load_metric(string method)
     {
         var metrics = run.Load(method).Metrics;
+        var openModelOnly = method == "Paced" ? [] : new[] { "LoadDotNet.Dropped" };
 
-        Assert.All(LoadMetrics.All, definition => Assert.True(metrics.ContainsKey(definition.Id), $"{definition.Id} missing.{Environment.NewLine}{run.Log}"));
+        Assert.All(LoadMetrics.All.Where(definition => !openModelOnly.Contains(definition.Id)), definition => Assert.True(metrics.ContainsKey(definition.Id), $"{definition.Id} missing.{Environment.NewLine}{run.Log}"));
     }
 
     [Theory]
@@ -108,6 +109,17 @@ public class LoadTestTests(BenchmarkRun run)
 
         Assert.True(report.Success, run.Log);
         Assert.Equal("Load-4w-1s-0s-warmup-0.5s-ramp", report.BenchmarkCase.Job.ResolvedId);
+    }
+
+    [Fact]
+    public void An_open_model_job_runs_every_arrival_of_its_rate_and_is_named_after_it()
+    {
+        var report = run.Load("Paced");
+
+        Assert.True(report.Success, run.Log);
+        Assert.Equal(1_000, Value(report.Metrics, "OpsPerSecond"));
+        Assert.Equal(0, Value(report.Metrics, "Dropped"));
+        Assert.Equal("Load-1000rps-4w-1s-0s-warmup", report.BenchmarkCase.Job.ResolvedId);
     }
 
     [Fact]

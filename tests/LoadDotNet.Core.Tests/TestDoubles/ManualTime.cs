@@ -13,14 +13,25 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
     private long _now = 1_000_000_000_000;
     private long _reads;
     private long _failingRead = -1;
+    private TimeSpan _perRead;
 
     public override long TimestampFrequency => ticksPerSecond;
 
     /// <summary>A clock whose read after <paramref name="reads"/> successful ones fails, once; later reads work again.</summary>
     public static ManualTime FailingOnceAfter(int reads) => new() { _failingRead = reads + 1 };
 
-    public override long GetTimestamp() =>
-        Interlocked.Increment(ref _reads) == _failingRead ? throw new ClockBrokeException() : Interlocked.Read(ref _now);
+    /// <summary>
+    /// A clock that moves on by <paramref name="perRead"/> each time it is read, so time passes while threads wait on
+    /// it: what a pacer that spins to its next arrival needs.
+    /// </summary>
+    public static ManualTime Ticking(TimeSpan perRead) => new() { _perRead = perRead };
+
+    public override long GetTimestamp()
+    {
+        if (Interlocked.Increment(ref _reads) == _failingRead) throw new ClockBrokeException();
+        if (_perRead > TimeSpan.Zero) Advance(_perRead);
+        return Interlocked.Read(ref _now);
+    }
 
     public void Advance(TimeSpan by)
     {

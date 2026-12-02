@@ -9,11 +9,28 @@ public class LoadReportTests
     private static readonly TimeSpan HundredMicroseconds = TimeSpan.FromTicks(1_000);
 
     [Fact]
-    public void The_report_holds_every_load_metric()
+    public void An_open_model_report_holds_every_load_metric()
+    {
+        var report = LoadReport.From(OneSecondOfArrivals(), operationsPerInvoke: 1);
+
+        Assert.Equal(LoadMetrics.All.Select(metric => metric.Id).Order(), report.Metrics.Keys.Order());
+    }
+
+    [Fact]
+    public void A_closed_model_report_leaves_out_dropped_arrivals_which_it_cannot_have()
     {
         var report = LoadReport.From(OneSecondOfCalls(failEvery: 4), operationsPerInvoke: 1);
 
-        Assert.Equal(LoadMetrics.All.Select(metric => metric.Id).Order(), report.Metrics.Keys.Order());
+        Assert.Equal(LoadMetrics.All.Select(metric => metric.Id).Where(id => id != "LoadDotNet.Dropped").Order(), report.Metrics.Keys.Order());
+    }
+
+    [Fact]
+    public void Dropped_counts_the_arrivals_no_worker_could_take()
+    {
+        var report = LoadReport.From(OneSecondOfArrivals(), operationsPerInvoke: 1);
+
+        Assert.Equal(1_000 - report.Metrics["LoadDotNet.OpsPerSecond"], report.Metrics["LoadDotNet.Dropped"]);
+        Assert.True(report.Metrics["LoadDotNet.Dropped"] > 0);
     }
 
     [Fact]
@@ -134,6 +151,14 @@ public class LoadReportTests
         Assert.False(LoadReport.TryParse(json, out _));
 
     private static LoadPhaseResult OneSecondOfCalls(int failEvery = int.MaxValue) => CallsFor(seconds: 1, failEvery);
+
+    /// <summary>1,000 arrivals in a second for one worker whose calls take 2 ms: about half are dropped.</summary>
+    private static LoadPhaseResult OneSecondOfArrivals()
+    {
+        var time = ManualTime.Ticking(TimeSpan.FromTicks(10));
+        var profile = new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) };
+        return new LoadPhase(new Calls(time).Taking(TimeSpan.FromMilliseconds(2)), profile, time).Run(TestContext.Current.CancellationToken);
+    }
 
     /// <summary>One worker calling for the given window, each call taking 100 µs.</summary>
     private static LoadPhaseResult CallsFor(int seconds, int failEvery = int.MaxValue)

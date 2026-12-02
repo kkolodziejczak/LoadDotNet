@@ -311,6 +311,7 @@ public class LoadPhaseTests
     private sealed class RampTurns(ManualTime time)
     {
         private const long Turn = 250_000_000;
+        private static readonly TimeSpan Creep = TimeSpan.FromTicks(100); // 10 µs
         private readonly ConcurrentDictionary<object, long> _starts = new();
         private long _origin = -1;
 
@@ -319,7 +320,9 @@ public class LoadPhaseTests
             var now = time.GetTimestamp();
             if (_starts.TryAdd(worker, now)) Interlocked.CompareExchange(ref _origin, now, -1);
             var due = Math.Min(4, ((now - Interlocked.Read(ref _origin)) / Turn) + 1);
-            SpinWait.SpinUntil(() => _starts.Count >= due, TimeSpan.FromSeconds(10));
+            // A timer due "in x" counts from when it was created, a little after the worker read the clock: creep the
+            // clock on slowly until a late timer fires, so the wait never deadlocks and lateness stays tiny.
+            while (!SpinWait.SpinUntil(() => _starts.Count >= due, TimeSpan.FromMilliseconds(1))) time.Advance(Creep);
             time.Advance(HundredMicroseconds);
         }
 
