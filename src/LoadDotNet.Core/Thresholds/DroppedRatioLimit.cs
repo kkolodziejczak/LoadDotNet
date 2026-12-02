@@ -27,6 +27,6 @@ public sealed class DroppedRatioLimit : LoadThreshold
         // The share as a division: rounded once, so 29 of 100 equals a limit of 0.29, and 1 of 1 exceeds 0.9999999999999999.
         if (dropped == 0 || (double)dropped / offered <= _ratio) return null;
         return string.Create(CultureInfo.InvariantCulture,
-            $"{dropped:N0} of {offered:N0} arrivals were dropped ({(double)dropped / offered:0.##%}) because every worker was busy and the queue was full, or the pacer could not keep up, above the limit of {_ratio:0.##%}.");
+            $"{dropped:N0} of {offered:N0} arrivals were dropped ({(double)dropped / offered:0.##%}) because every worker was busy and the queue was full, the pacer could not keep up, or the phase was over first, above the limit of {_ratio:0.##%}.");
     }
 }

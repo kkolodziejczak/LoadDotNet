@@ -18,7 +18,7 @@ public static class LoadMetrics
             source => source.Result.LatencyNanoseconds.Max),
         new(new("LoadDotNet.Errors", "Errors", "Calls that failed; counted, not timed", MetricUnit.Count, false, 5),
             source => source.Result.Errors),
-        new(new("LoadDotNet.Dropped", "Dropped", "Open model: calls due but never made: every worker was busy and the queue full, or the pacer could not keep up", MetricUnit.Count, false, 6),
+        new(new("LoadDotNet.Dropped", "Dropped", "Open model: calls due but never made: the queue was full, the pacer could not keep up, or the phase was over first", MetricUnit.Count, false, 6),
             source => source.Result.Dropped),
     ];
 

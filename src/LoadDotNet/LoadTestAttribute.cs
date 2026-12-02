@@ -122,7 +122,8 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
 
     /// <summary>
     /// Open model: the share of arrivals allowed to be dropped, from 0 to 1. A dropped arrival means the target rate
-    /// was not offered: every worker was busy and the queue was full. 0, the default, fails the case on the first one;
+    /// was not offered: every worker was busy and the queue was
+    /// full, this machine could not offer the rate, or the drain timeout ended the phase first. 0, the default, fails the case on the first one;
     /// raise <see cref="Workers"/> or <see cref="MaxQueue"/> to keep up instead.
     /// </summary>
     public double MaxDroppedRatio { get; set; }

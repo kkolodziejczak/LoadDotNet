@@ -37,15 +37,22 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
     /// <summary>A clock that moves on only when the thread of that name reads it, so no other thread can race it on.</summary>
     /// <param name="threadName">The thread whose reads move the clock.</param>
     /// <param name="perRead">How far each of them moves it.</param>
-    /// <param name="mayPass">Holds that thread, for at most 10 s of real time, while this is false for the time since the clock was made.</param>
+    /// <param name="mayPass">Holds that thread, and fails its read after 10 s of real time, while this is false for the time since the clock was made.</param>
     public static ManualTime MovedBy(string threadName, TimeSpan perRead, Func<TimeSpan, bool>? mayPass = null) => new()
     {
         _onRead = time =>
         {
             if (Thread.CurrentThread.Name != threadName) return;
-            if (mayPass is not null) SpinWait.SpinUntil(() => mayPass(time.SinceMade), TimeSpan.FromSeconds(10));
+            if (mayPass is not null && !SpinWait.SpinUntil(() => mayPass(time.SinceMade), TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The test clock was held for 10 s.");
             time.Advance(perRead);
         },
+    };
+
+    /// <summary>Like <see cref="MovedBy"/>, but the clock stands still, without holding anyone, once <paramref name="stopped"/> holds.</summary>
+    public static ManualTime MovedByUntil(string threadName, TimeSpan perRead, Func<bool> stopped) => new()
+    {
+        _onRead = time => { if (Thread.CurrentThread.Name == threadName && !stopped()) time.Advance(perRead); },
     };
 
     private TimeSpan SinceMade => TimeSpan.FromSeconds((double)(Interlocked.Read(ref _now) - Origin) / ticksPerSecond);
@@ -62,6 +69,15 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
         _onRead?.Invoke(this);
         if (_perRead > TimeSpan.Zero) Advance(_perRead);
         return Interlocked.Read(ref _now);
+    }
+
+    /// <summary>Timers set and not yet fired.</summary>
+    public int PendingTimers
+    {
+        get
+        {
+            lock (_timersLock) return _timers.Count;
+        }
     }
 
     public void Advance(TimeSpan by)

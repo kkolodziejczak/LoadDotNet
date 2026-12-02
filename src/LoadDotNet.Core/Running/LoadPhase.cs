@@ -62,8 +62,11 @@ public sealed class LoadPhase
         gate.WaitForAll();
         _observer.WindowOpening();
         gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time));
-        var abandoned = WaitFor([.. workers.Select(worker => worker.Task)], _profile.Duration + _profile.DrainTimeout) ? [] : CloseAdmission(over, workers);
+        var abandoned = WaitFor([.. workers.Select(worker => worker.Task)], _profile.Duration + _profile.DrainTimeout) ? [] : CloseAdmission(workers);
         _observer.WindowClosed();
+        // Cancelled only after the workers were closed: cancellation runs callbacks, which must not move the cut-off. It
+        // wakes workers that wait, and stops a pacer whose workers all broke before the window ended.
+        over.Cancel();
         // The pacer ends with the window, at most one short sleep later; its counts are final only then.
         var pacerEnded = WaitFor([pacing], PacerEndsWithin);
         RethrowFailure([.. workers.Select(worker => worker.Task), pacing]);
@@ -82,17 +85,11 @@ public sealed class LoadPhase
     private long? Dropped(Worker[] workers) => _arrivals.Offered - workers.Sum(worker => worker.Admitted);
 
     /// <summary>
-    /// The drain timeout ran out: closes every worker, so none admits another call, then wakes those that wait. The
-    /// workers that had admitted a call at that moment are abandoned, however soon it returns. The others recorded
-    /// their last call before they were closed and record nothing more, so their results can be read at once.
+    /// The drain timeout ran out: closes every worker, so none admits another call. The workers that had admitted a
+    /// call at that moment are abandoned, however soon it returns. The others recorded their last call before they were
+    /// closed and record nothing more, so their results can be read at once.
     /// </summary>
-    private static Worker[] CloseAdmission(CancellationTokenSource over, Worker[] workers)
-    {
-        // Closed before cancelling: cancellation runs callbacks, which must not move the cut-off.
-        var abandoned = workers.Where(worker => worker.Close()).ToArray();
-        over.Cancel();
-        return abandoned;
-    }
+    private static Worker[] CloseAdmission(Worker[] workers) => workers.Where(worker => worker.Close()).ToArray();
 
     /// <summary>Starts one worker per recorder. If one fails to start, those already started are sent home.</summary>
     private Worker[] StartWorkers(StartGate gate, Task pacing, CancellationToken cancellationToken)
@@ -221,7 +218,15 @@ public sealed class LoadPhase
     {
         try
         {
-            return Task.WaitAll(tasks, timeout);
+            // A timed wait counts whole milliseconds on a coarse clock and can end early; a window must not be closed
+            // before its end, so wait again for whatever is left.
+            var started = TimeProvider.System.GetTimestamp();
+            // Stryker disable once Equality : with nothing left, one more wait of no time changes nothing.
+            for (var left = timeout; left > TimeSpan.Zero; left = timeout - TimeProvider.System.GetElapsedTime(started))
+            {
+                if (Task.WaitAll(tasks, TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds)))) return true;
+            }
+            return Task.WaitAll(tasks, TimeSpan.Zero);
         }
         // Stryker disable once Block : either way every task has ended and the failure is rethrown.
         catch (AggregateException)

@@ -21,7 +21,7 @@ When a limit breaks, BenchmarkDotNet marks the case as failed and the summary ta
 ```text
 LoadDotNet: p99 latency 1.002 ms is above the limit of 500 µs. (MaxP99Milliseconds = 0.5)
 LoadDotNet: 3 of 6,104 calls failed (0.05%), above the limit of 0%. (MaxErrorRatio = 0)
-LoadDotNet: 412 of 500 arrivals were dropped (82.4%) because every worker was busy and the queue was full, or the pacer could not keep up, above the limit of 0%. (MaxDroppedRatio = 0)
+LoadDotNet: 412 of 500 arrivals were dropped (82.4%) because every worker was busy and the queue was full, the pacer could not keep up, or the phase was over first, above the limit of 0%. (MaxDroppedRatio = 0)
 ```
 
 ## Checks done before the run

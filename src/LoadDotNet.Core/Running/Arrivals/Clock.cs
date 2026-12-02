@@ -25,10 +25,10 @@ internal static class Clock
             .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
-    /// <summary>Spins until <paramref name="timestamp"/>: for waits of microseconds, too short to sleep.</summary>
-    public static void SpinUntil(long timestamp, TimeProvider time)
+    /// <summary>Spins until <paramref name="timestamp"/> or cancellation: for waits of microseconds, too short to sleep.</summary>
+    public static void SpinUntil(long timestamp, TimeProvider time, CancellationToken cancellationToken)
     {
         // Stryker disable once all : whether a worker reaches its arrival before the due time depends on how fast its thread wakes, so a test sees this spin only in some runs.
-        while (time.GetTimestamp() < timestamp) Thread.SpinWait(10);
+        while (time.GetTimestamp() < timestamp && !cancellationToken.IsCancellationRequested) Thread.SpinWait(10);
     }
 }

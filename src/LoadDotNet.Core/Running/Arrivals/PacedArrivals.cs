@@ -76,7 +76,7 @@ internal sealed class PacedArrivals : ArrivalModel
             // A pacer that fell behind (a rate this machine cannot offer) must not go on offering after the window.
             if (_time.GetTimestamp() >= window.End) break;
             _offered++;
-            _queue.TryWrite(due); // refused when the queue is full: offered, never called, so dropped
+            _queue.Write(due); // refused when the queue is full: offered, never called, so dropped
         }
         waiter.WaitUntil(window.End, over);
         return arrival;
@@ -95,7 +95,7 @@ internal sealed class PacedArrivals : ArrivalModel
     /// <summary>The first arrival, from <paramref name="from"/> on, that is not due inside the window.</summary>
     private long FirstOutside(Window window, long from)
     {
-        long inside = from - 1, outside = from, step = 1;
+        long inside = from, outside = from, step = 1;
         while (DueInWindow(outside, window, out _))
         {
             inside = outside;
@@ -132,9 +132,9 @@ internal sealed class PacedArrivals : ArrivalModel
         {
             if (cancellationToken.IsCancellationRequested) return Arrival.NoMore;
             if (!queue.TryRead(out var due)) return queue.IsDrained ? Arrival.NoMore : Arrival.NotYet;
-            Clock.SpinUntil(due, time);
+            Clock.SpinUntil(due, time, cancellationToken);
             Due = due;
-            return Arrival.Due;
+            return cancellationToken.IsCancellationRequested ? Arrival.NoMore : Arrival.Due;
         }
 
         public override void Wait(Window window, CancellationToken cancellationToken)

@@ -4,7 +4,7 @@ namespace LoadDotNet.Core.Running.Arrivals;
 
 /// <summary>
 /// Arrivals waiting for a free worker, by due time. One writer, the pacer; any number of readers, the workers. When
-/// it holds <c>capacity</c> arrivals the next one is refused: the pacer drops and counts it.
+/// it holds <c>capacity</c> arrivals the next one is refused: it was offered and is never called, so it counts as dropped.
 /// </summary>
 internal sealed class ArrivalQueue(int capacity)
 {
@@ -13,16 +13,15 @@ internal sealed class ArrivalQueue(int capacity)
     private int _count;
     private volatile bool _completed;
 
-    /// <summary>Pacer: queues an arrival and wakes one parked worker; false when the queue is full.</summary>
-    public bool TryWrite(long due)
+    /// <summary>Pacer: queues an arrival and wakes one parked worker; refuses it when the queue is full.</summary>
+    public void Write(long due)
     {
-        if (Volatile.Read(ref _count) >= capacity) return false;
+        if (Volatile.Read(ref _count) >= capacity) return;
         Interlocked.Increment(ref _count);
         _due.Enqueue(due);
         // Stryker disable once Statement : a fence against a reordering no test can schedule.
         Interlocked.MemoryBarrier(); // the arrival is visible before we look for a parked worker (see Park)
         WakeOne();
-        return true;
     }
 
     /// <summary>Pacer: no more arrivals. Parked workers wake, take what is left, then stop.</summary>
@@ -55,7 +54,7 @@ internal sealed class ArrivalQueue(int capacity)
     {
         _idle.Enqueue(waiter);
         // Stryker disable once Statement : a fence against a reordering no test can schedule.
-        Interlocked.MemoryBarrier(); // pairs with the barriers in TryWrite and Complete
+        Interlocked.MemoryBarrier(); // pairs with the barriers in Write and Complete
         // Stryker disable once all : matters only when an arrival or the end comes while a worker parks; tests hit that in some runs only.
         if (!_due.IsEmpty || _completed) waiter.TrySignal();
     }

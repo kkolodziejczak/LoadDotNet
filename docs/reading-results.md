@@ -25,7 +25,7 @@ LoadDotNet adds seven columns in this order:
 | `p99` | 99th percentile latency of one successful call under load. |
 | `Max` | Slowest successful call under load. |
 | `Errors` | Number of calls that threw. Failed calls are counted here and excluded from latency percentiles. |
-| `Dropped` | Open model only: arrivals due while every worker was busy and the queue was full. |
+| `Dropped` | Open model only: arrivals offered but never called, because every worker was busy and the queue was full, the pacer could not keep up, or the drain timeout ended the phase first. |
 
 ## `Mean` and `Ratio` under load
 

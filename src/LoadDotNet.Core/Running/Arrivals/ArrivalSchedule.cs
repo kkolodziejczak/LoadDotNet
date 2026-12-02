@@ -9,6 +9,7 @@ internal sealed class ArrivalSchedule(double perSecond, double rampUpSeconds)
     private readonly double _rampUpArrivals = perSecond * rampUpSeconds / 2;
 
     /// <summary>Seconds from the start of the window at which arrival <paramref name="arrival"/> (from 0) is due.</summary>
+    // Stryker disable once Equality : both formulas give the same time for the arrival at the end of the ramp-up.
     public double DueSeconds(long arrival) => arrival < _rampUpArrivals
         ? Math.Sqrt(2 * rampUpSeconds * arrival / perSecond)
         : rampUpSeconds + ((arrival - _rampUpArrivals) / perSecond);

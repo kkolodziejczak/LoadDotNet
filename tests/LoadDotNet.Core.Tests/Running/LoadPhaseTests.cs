@@ -269,7 +269,7 @@ public class LoadPhaseTests
             if (Interlocked.CompareExchange(ref stuck, 1, 0) == 0) release.Wait(TestContext.Current.CancellationToken);
             else brokenClock.Advance(HundredMicroseconds);
         });
-        var profile = new LoadProfile(workers: 2, TimeSpan.FromSeconds(1)) { DrainTimeout = TimeSpan.FromMilliseconds(100) };
+        var profile = new LoadProfile(workers: 2, TimeSpan.FromSeconds(0.2)) { DrainTimeout = TimeSpan.FromMilliseconds(100) };
 
         try
         {
@@ -316,11 +316,10 @@ public class LoadPhaseTests
         // Only worker 1 moves the clock, 10 ms per read. Its turn is at 15 ms: it sees 10 ms, and by the time it sets up
         // its wait the clock says 20 ms.
         var time = ManualTime.MovedBy("LoadDotNet worker 1", TimeSpan.FromMilliseconds(10));
-        using var second = new ManualResetEventSlim();
+        using var bothInCalls = new Barrier(2);
         var workload = new Workload.Sync(() =>
         {
-            if (Thread.CurrentThread.Name == "LoadDotNet worker 1") second.Set();
-            else second.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            bothInCalls.SignalAndWait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
             time.Advance(TimeSpan.FromSeconds(2));
         });
         var profile = new LoadProfile(workers: 2, TimeSpan.FromSeconds(1)) { RampUp = TimeSpan.FromMilliseconds(30) };
@@ -395,40 +394,33 @@ public class LoadPhaseTests
             .Run(TestContext.Current.CancellationToken);
 
     /// <summary>
-    /// Records when each worker made its first call. Each call takes 100 µs, but before it moves the shared clock on it
-    /// waits until every worker that is due has started: otherwise the running workers could race the clock far past
-    /// a worker that is still waking up.
+    /// Records when each worker made its first call. The clock does not move until the other workers have set the timers
+    /// they wait for their turn with, nor past a turn until that worker has started; each call then takes 100 µs. So no
+    /// timer is set late and no worker is outrun while it wakes, however slow the machine.
     /// </summary>
     private sealed class RampTurns(ManualTime time)
     {
         private const long Turn = 250_000_000;
-        private static readonly TimeSpan MaxCreep = TimeSpan.FromMilliseconds(1);
         private readonly ConcurrentDictionary<object, long> _starts = new();
         private long _origin = -1;
 
         public void Call(object worker)
         {
             var now = time.GetTimestamp();
-            if (_starts.TryAdd(worker, now)) Interlocked.CompareExchange(ref _origin, now, -1);
+            if (_starts.TryAdd(worker, now) && Interlocked.CompareExchange(ref _origin, now, -1) == -1) WaitFor(() => time.PendingTimers == 3);
             var due = Math.Min(4, ((now - Interlocked.Read(ref _origin)) / Turn) + 1);
-            // A timer due "in x" counts from when it was created, which can be well after the worker read the clock if
-            // its thread was preempted while the others raced the clock on. Creep the clock forward, doubling the step
-            // each real millisecond up to 1 ms, until that late timer fires: the wait always ends, lateness stays small,
-            // and a slow machine cannot creep the clock past the window before the worker wakes.
-            var creep = TimeSpan.FromTicks(10);
-            while (!SpinWait.SpinUntil(() => _starts.Count >= due, TimeSpan.FromMilliseconds(1)))
-            {
-                time.Advance(creep);
-                creep = creep < MaxCreep ? creep * 2 : MaxCreep;
-            }
+            WaitFor(() => _starts.Count >= due);
             time.Advance(HundredMicroseconds);
         }
+
+        private static void WaitFor(Func<bool> condition) =>
+            Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(30)), "The other workers never got there.");
 
         public void AssertEachStartedOnTime()
         {
             var starts = _starts.Values.Order().ToArray();
             Assert.Equal(4, starts.Length);
-            Assert.All(starts.Select((start, worker) => start - starts[0] - (worker * Turn)), late => Assert.InRange(late, 0, Turn - 1)); // never early, never a whole turn late
+            Assert.All(starts.Select((start, worker) => start - starts[0] - (worker * Turn)), late => Assert.InRange(late, 0, 1_000_000)); // at its turn, give or take a few calls
         }
     }
 

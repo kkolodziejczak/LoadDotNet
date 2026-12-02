@@ -29,7 +29,7 @@ public class LimitTests(BenchmarkRun run)
         var report = run.Load("TakesFiveMilliseconds");
 
         Assert.False(report.Success);
-        Assert.Matches(@"LoadDotNet: [\d,]+ of 500 arrivals were dropped \([\d.]+%\) because every worker was busy and the queue was full, or the pacer could not keep up, above the limit of 0%\. \(MaxDroppedRatio = 0\)", run.Log);
+        Assert.Matches(@"LoadDotNet: [\d,]+ of 500 arrivals were dropped \([\d.]+%\) because every worker was busy and the queue was full, the pacer could not keep up, or the phase was over first, above the limit of 0%\. \(MaxDroppedRatio = 0\)", run.Log);
     }
 
     [Fact]

@@ -34,7 +34,7 @@ In the open model, one dedicated pacer thread schedules every arrival. It sleeps
 
 When every worker is busy, due calls wait in a bounded queue until a worker frees up. By default (`MaxQueue = 0`), the queue holds the larger of `Workers` and 10 ms worth of arrivals (plus extra slots for calls released 100 µs early, so the lead time never causes a drop). You can override the queue capacity with `MaxQueue`.
 
-If a call is due while all workers are busy and the queue is full, LoadDotNet drops that arrival and increments the `Dropped` counter instead of blocking the pacer. A dropped arrival means your machine or your `Workers` cap could not even offer the requested `TargetRps`. By default (`MaxDroppedRatio = 0`), any dropped arrival fails the case. Rather than raising `MaxDroppedRatio`, the usual fix is to increase `Workers` (or `MaxQueue` for short pauses) so the rate is actually offered.
+If a call is due while all workers are busy and the queue is full, LoadDotNet drops that arrival and increments the `Dropped` counter instead of blocking the pacer. Arrivals the pacer could not offer in time, and those still queued when the drain timeout ends the phase, count as dropped too. A dropped arrival means your machine or your `Workers` cap could not even offer the requested `TargetRps`. By default (`MaxDroppedRatio = 0`), any dropped arrival fails the case. Rather than raising `MaxDroppedRatio`, the usual fix is to increase `Workers` (or `MaxQueue` for short pauses) so the rate is actually offered.
 
 ## Why latency counts from the due time
 
