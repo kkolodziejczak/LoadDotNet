@@ -1,0 +1,55 @@
+# Reading results
+
+LoadDotNet reports its metrics as BenchmarkDotNet columns, so they appear in the console summary table and in every exporter (CSV, HTML, JSON, Markdown).
+
+Here is real output from running `samples/LoadDotNet.Samples --filter *OrdersApi*` against `SampleApi` on localhost (Intel Core i7-11850H, Windows 11 (10.0.26300), .NET 10.0.14, BenchmarkDotNet 0.15.8, measured 2026-12-02, exit code 0):
+
+| Method  | Job                           | EngineFactory                                                                           | Mean        | Error | Ops/s  | p50         | p90         | p99         | Max          | Errors | Dropped |
+|---------|-------------------------------|-----------------------------------------------------------------------------------------|------------:|------:|-------:|------------:|------------:|------------:|-------------:|-------:|--------:|
+| Ping    | Load-16w                      | Workers=16                                                                              |    241.8 us |    NA | 66,067 |    196.6 us |    340.0 us |    991.2 us |  56,247.7 us |      - |      NA |
+| Work5ms | Load-16w                      | Workers=16                                                                              | 15,524.2 us |    NA |  1,032 | 15,532.0 us | 16,121.9 us | 16,449.5 us |  18,153.3 us |      - |      NA |
+| Ping    | Load-2000rps-200w-20s-5s-ramp | Workers=200, TargetRps=2000, DurationSeconds=20, RampUpSeconds=5, MaxP99Milliseconds=50 |    141.4 us |    NA |  2,000 |    125.4 us |    182.3 us |    241.7 us |  18,446.9 us |      - |       - |
+| Work5ms | Load-2000rps-200w-20s-5s-ramp | Workers=200, TargetRps=2000, DurationSeconds=20, RampUpSeconds=5, MaxP99Milliseconds=50 |  8,194.0 us |    NA |  2,000 |  6,586.4 us | 11,862.0 us | 19,136.5 us | 206,422.0 us |      - |       - |
+| Ping    | Load-64w                      | Workers=64                                                                              |    825.6 us |    NA | 77,478 |    606.2 us |  1,040.4 us |  4,915.2 us |  73,389.0 us |      - |      NA |
+| Work5ms | Load-64w                      | Workers=64                                                                              | 15,542.0 us |    NA |  4,122 | 15,597.6 us | 16,121.9 us | 16,646.1 us |  31,143.4 us |      - |      NA |
+
+## Load columns
+
+LoadDotNet adds seven columns in this order:
+
+| Column | Meaning |
+|---|---|
+| `Ops/s` | Operations per second across all workers after the ramp-up, failed calls included. |
+| `p50` | Median latency of one successful call under load. |
+| `p90` | 90th percentile latency of one successful call under load. |
+| `p99` | 99th percentile latency of one successful call under load. |
+| `Max` | Slowest successful call under load. |
+| `Errors` | Number of calls that threw. Failed calls are counted here and excluded from latency percentiles. |
+| `Dropped` | Open model only: arrivals due while every worker was busy and the queue was full. |
+
+## `Mean` and `Ratio` under load
+
+On a load job row, BenchmarkDotNet's `Mean` column becomes the mean latency of one successful operation under load. If you also run a micro-benchmark job on the same method and mark it as the baseline with `[SimpleJob(baseline: true)]`, BenchmarkDotNet's `Ratio` column shows how much slower a single call gets under concurrency compared to running alone.
+
+## `NA` and `-`
+
+BenchmarkDotNet prints `NA` when a column does not apply to a row, and `-` when the measured value is zero.
+
+- `Dropped` shows `NA` on closed-model rows (the closed model never drops arrivals) and `-` on open-model rows when zero arrivals were dropped.
+- Micro-benchmark rows show `NA` in every load column, and BenchmarkDotNet's `Error` column shows `NA` on load rows.
+- `Errors` shows `-` when zero calls failed.
+- Very fast methods can also show `p50` as `-`. On Windows, a clock tick is 100 ns, so calls shorter than 100 ns measure as zero.
+
+## `EngineFactory`
+
+BenchmarkDotNet displays the `EngineFactory` column whenever jobs use different engine settings. LoadDotNet prints each load job's settings there using the same property names as `[LoadTest]`, for example `Workers=4, TargetRps=10000, DurationSeconds=5, WarmupSeconds=1, RampUpSeconds=2` (or `Workers=16` when every other setting is at its default). That makes exported CSV, JSON, and Markdown tables self-describing even when you give jobs short custom names like `Smoke`.
+
+## The console log line
+
+For each load case, LoadDotNet writes a single summary line to the benchmark console log before checking limits:
+
+```text
+// LoadDotNet: Ops/s 10,000, p50 100.351 µs, p90 100.863 µs, p99 101.375 µs, Max 549 µs, Errors 0, Dropped 0
+```
+
+When a case fails a limit, BenchmarkDotNet drops its numbers from the final summary table, but this log line stays in the output above it so you can still inspect what the run measured.

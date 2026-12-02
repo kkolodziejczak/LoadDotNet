@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 namespace LoadDotNet.Core.Running.Arrivals;
 
 /// <summary>A Windows high-resolution waitable timer (Windows 10 1803 and later): sleeps with about 0.5 ms accuracy.</summary>
+// Stryker disable all : a Windows kernel timer, used only on the real system clock, which unit tests replace. The BenchmarkDotNet integration tests run it.
 internal sealed partial class HighResolutionTimer : IDisposable
 {
     private const uint HighResolution = 0x00000002;

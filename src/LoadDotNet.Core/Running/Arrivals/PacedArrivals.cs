@@ -39,6 +39,7 @@ internal sealed class PacedArrivals : ArrivalModel
     public override ArrivalCursor CursorFor(int worker) => new Cursor(_queue, _time);
 
     public override Task Start(StartGate gate, CancellationToken cancellationToken) =>
+        // Stryker disable once String : the thread name is for profilers; no behaviour depends on it.
         DedicatedThread.Start("LoadDotNet pacer", ThreadPriority.AboveNormal, () => Pace(gate, cancellationToken));
 
     private static int ArrivalsIn(TimeSpan span, ArrivalRate rate) => (int)Math.Ceiling(span.TotalSeconds * rate.PerSecond);
@@ -52,6 +53,7 @@ internal sealed class PacedArrivals : ArrivalModel
     {
         try
         {
+            // Stryker disable once all : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
             if (!gate.Pass()) return;
             var window = gate.Window;
             using var waiter = new PreciseWaiter(_time);
@@ -75,6 +77,7 @@ internal sealed class PacedArrivals : ArrivalModel
     private bool DueInWindow(long arrival, Window window, out long due)
     {
         var dueSeconds = _schedule.DueSeconds(arrival);
+        // Stryker disable once all : the seconds check only guards against overflow at absurdly low rates; at any other rate the tick check below decides alone.
         due = dueSeconds < _windowSeconds ? window.Start + Clock.Ticks(dueSeconds, _time) : window.End;
         return due < window.End;
     }
@@ -97,6 +100,7 @@ internal sealed class PacedArrivals : ArrivalModel
         {
             _blocking.Prepare();
             queue.Park(_blocking);
+            // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
             _blocking.Block();
         }
 

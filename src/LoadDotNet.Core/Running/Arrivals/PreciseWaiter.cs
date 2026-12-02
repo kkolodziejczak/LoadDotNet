@@ -5,6 +5,7 @@ namespace LoadDotNet.Core.Running.Arrivals;
 /// then spins the last <see cref="SpinFor"/>. Only the system clock is slept on, since only its time passes while
 /// the thread sleeps; any other clock is spun on until it gets there.
 /// </summary>
+// Stryker disable all : its sleeps run only on the real system clock, which unit tests replace; sleeping less or more only changes CPU use. The BenchmarkDotNet integration tests run it.
 internal sealed class PreciseWaiter : IDisposable
 {
     private static readonly TimeSpan SpinFor = TimeSpan.FromMilliseconds(1);

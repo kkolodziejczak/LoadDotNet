@@ -18,7 +18,9 @@ internal static class Clock
     public static async Task Delay(long timestamp, TimeProvider time, CancellationToken cancellationToken)
     {
         var remaining = timestamp - time.GetTimestamp();
+        // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
         if (remaining <= 0) return;
+        // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
         await Task.Delay(TimeSpan.FromSeconds((double)remaining / time.TimestampFrequency), time, cancellationToken)
             .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
@@ -26,6 +28,7 @@ internal static class Clock
     /// <summary>Spins until <paramref name="timestamp"/>: for waits of microseconds, too short to sleep.</summary>
     public static void SpinUntil(long timestamp, TimeProvider time)
     {
+        // Stryker disable once all : whether a worker reaches its arrival before the due time depends on how fast its thread wakes, so a test sees this spin only in some runs.
         while (time.GetTimestamp() < timestamp) Thread.SpinWait(10);
     }
 }

@@ -80,6 +80,7 @@ public sealed class LoadPhase
     private static void CloseAdmission(CancellationTokenSource over, Task[] workers)
     {
         over.Cancel();
+        // Stryker disable once all : gives workers between calls time to leave; how long they take depends on the machine, not the code.
         WaitFor(workers, LeaveWithin);
     }
 
@@ -112,6 +113,7 @@ public sealed class LoadPhase
 
     private void CallInTurn(Action call, Worker worker, StartGate gate, CancellationToken cancellationToken)
     {
+        // Stryker disable once all : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
         if (!gate.Pass()) return;
         var window = gate.Window;
         while (true)
@@ -123,6 +125,7 @@ public sealed class LoadPhase
                     Record(worker, window, failed);
                     break;
                 case Arrival.NotYet:
+                    // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
                     worker.Cursor.Wait(window, cancellationToken);
                     break;
                 default:
@@ -133,6 +136,7 @@ public sealed class LoadPhase
 
     private async Task CallInTurnAsync(Func<ValueTask> call, Worker worker, StartGate gate, CancellationToken cancellationToken)
     {
+        // Stryker disable once all : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
         if (!await gate.PassAsync()) return;
         var window = gate.Window;
         while (true)
@@ -141,6 +145,7 @@ public sealed class LoadPhase
             if (next == Arrival.NoMore) return;
             if (next == Arrival.NotYet)
             {
+                // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
                 await worker.Cursor.WaitAsync(window, cancellationToken);
                 continue;
             }
@@ -193,6 +198,7 @@ public sealed class LoadPhase
         }
         catch (AggregateException)
         {
+            // Stryker disable once all : either answer leads to the same rethrow; only the order of two waits changes.
             return true; // every task ended, and one failed
         }
     }

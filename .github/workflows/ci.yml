@@ -83,6 +83,23 @@ jobs:
       - name: Restore tools
         run: dotnet tool restore
 
+      # Pushes to master mutate all of the core. Pull requests mutate only the core files they change, listed with
+      # plain git: Stryker's own --since reads history through libgit2, which cannot read this SHA-256 repository.
       - name: Stryker
         working-directory: tests/LoadDotNet.Core.Tests
-        run: dotnet stryker
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            dotnet stryker
+            exit
+          fi
+          git fetch --quiet --depth=1 origin "${{ github.base_ref }}"
+          mapfile -t changed < <(git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- ':(glob)../../src/LoadDotNet.Core/**/*.cs')
+          if [ ${#changed[@]} -eq 0 ]; then
+            echo "No core source file changed: nothing to mutate."
+            exit
+          fi
+          mutate=()
+          for file in "${changed[@]}"; do mutate+=(--mutate "**/${file#src/LoadDotNet.Core/}"); done
+          printf 'Mutating %s\n' "${changed[@]}"
+          dotnet stryker "${mutate[@]}"

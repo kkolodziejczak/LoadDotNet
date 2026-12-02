@@ -31,9 +31,11 @@ internal sealed class BackToBackArrivals(LoadProfile profile, TimeProvider time)
         }
 
         public override void Wait(Window window, CancellationToken cancellationToken) =>
+            // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
             Clock.Delay(window.Start + turn, time, cancellationToken).GetAwaiter().GetResult();
 
         public override ValueTask WaitAsync(Window window, CancellationToken cancellationToken) =>
+            // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
             new(Clock.Delay(window.Start + turn, time, cancellationToken));
     }
 }
