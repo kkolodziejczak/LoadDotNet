@@ -1,6 +1,6 @@
 # TODO
 
-Work agreed but not scheduled yet. Items planned for a slice say which one.
+Deferred work that is not part of the plan; the plan is in [PLAN.md](PLAN.md).
 
 ## Later
 
@@ -9,18 +9,9 @@ Work agreed but not scheduled yet. Items planned for a slice say which one.
   `ResultStatistics`; allowed to have zero operations (today `BenchmarkRunnerClean` throws on `Operations == 0`);
   drawn by the R and ScottPlot exporters. Not needed for correct results: LoadDotNet writes its own timeline file.
 
-## Planned
+## To check
 
-- **Slice 4:** per-second timeline as LoadDotNet's own CSV file; BenchmarkDotNet's own output stays unchanged.
-- **Slice 4:** give BenchmarkDotNet equal-size batches of calls instead of one measurement, so Error and StdDev
-  show; Mean and Ratio stay exact.
-- **Slice 4:** stages need a load shape that `LoadProfile` does not have yet: today it holds one optional
-  `ArrivalRate` and one leading `RampUp`, and `ArrivalModel.For` picks the model from them. Before stages, give the
-  profile a shape (a list of stages, each a rate or a worker count over time) so a new model is one new class
-  (raised by the Codex and Neon reviews).
-- **Slice 4:** the summary shows an OutlierMode column for load jobs (`DontRemove`). Decide with the batches above,
-  which are the first thing outlier removal could touch.
-- **Check:** the open model's idle-waiter queue can hold stale entries: a worker that wakes itself leaves its entry
+- The open model's idle-waiter queue can hold stale entries: a worker that wakes itself leaves its entry
   behind, and a rare interleaving adds two entries per arrival (Codex forced 10,000 entries for 10,000 arrivals). It
   never loses a wake-up; the cost is memory inside the window. A fix must keep the no-lost-wake-up guarantee.
-- **Check:** whether histogram rows allocated during the window show up in MemoryDiagnoser's Allocated column.
+- Whether histogram rows allocated during the window show up in MemoryDiagnoser's Allocated column.

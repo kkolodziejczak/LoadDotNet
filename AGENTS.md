@@ -1,5 +1,8 @@
 # Agent notes for LoadDotNet
 
+What is done, what comes next and what was decided: [PLAN.md](PLAN.md). Read it before starting work, and update it in
+the commit that finishes an item.
+
 ## Releasing
 
 A release is a version tag whose number matches the package version, which `Directory.Build.props` builds from
