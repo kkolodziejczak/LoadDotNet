@@ -19,6 +19,7 @@ internal sealed class ArrivalQueue(int capacity)
         if (Volatile.Read(ref _count) >= capacity) return false;
         Interlocked.Increment(ref _count);
         _due.Enqueue(due);
+        // Stryker disable once Statement : a fence against a reordering no test can schedule.
         Interlocked.MemoryBarrier(); // the arrival is visible before we look for a parked worker (see Park)
         WakeOne();
         return true;
@@ -30,6 +31,7 @@ internal sealed class ArrivalQueue(int capacity)
         _completed = true;
         // Without a full barrier this read of the idle queue may happen before the write above is visible, while a
         // parking worker reads _completed as false: neither sees the other, and the worker waits forever.
+        // Stryker disable once Statement : a fence against a reordering no test can schedule.
         Interlocked.MemoryBarrier();
         while (_idle.TryDequeue(out var waiter)) waiter.TrySignal();
     }
@@ -52,7 +54,9 @@ internal sealed class ArrivalQueue(int capacity)
     public void Park(Waiter waiter)
     {
         _idle.Enqueue(waiter);
+        // Stryker disable once Statement : a fence against a reordering no test can schedule.
         Interlocked.MemoryBarrier(); // pairs with the barriers in TryWrite and Complete
+        // Stryker disable once all : matters only when an arrival or the end comes while a worker parks; tests hit that in some runs only.
         if (!_due.IsEmpty || _completed) waiter.TrySignal();
     }
 
@@ -61,6 +65,7 @@ internal sealed class ArrivalQueue(int capacity)
     {
         while (_idle.TryDequeue(out var waiter))
         {
+            // Stryker disable once all : waking too many workers changes only CPU use, and stale entries come from a race tests hit in some runs only.
             if (waiter.TrySignal()) return;
         }
     }

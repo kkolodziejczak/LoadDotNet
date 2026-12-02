@@ -104,6 +104,7 @@ internal sealed class PacedArrivals : ArrivalModel
     private bool DueInWindow(long arrival, Window window, out long due)
     {
         var dueSeconds = _schedule.DueSeconds(arrival);
+        // Stryker disable once Equality : due exactly at the end gives the end either way.
         due = dueSeconds < _windowSeconds ? window.Start + Clock.Ticks(dueSeconds, _time) : window.End;
         return due < window.End;
     }

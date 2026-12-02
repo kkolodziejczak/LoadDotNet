@@ -311,6 +311,45 @@ public class LoadPhaseTests
     }
 
     [Fact]
+    public void A_worker_whose_turn_passes_while_it_prepares_to_wait_for_it_starts_at_once()
+    {
+        // Only worker 1 moves the clock, 10 ms per read. Its turn is at 15 ms: it sees 10 ms, and by the time it sets up
+        // its wait the clock says 20 ms.
+        var time = ManualTime.MovedBy("LoadDotNet worker 1", TimeSpan.FromMilliseconds(10));
+        using var second = new ManualResetEventSlim();
+        var workload = new Workload.Sync(() =>
+        {
+            if (Thread.CurrentThread.Name == "LoadDotNet worker 1") second.Set();
+            else second.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            time.Advance(TimeSpan.FromSeconds(2));
+        });
+        var profile = new LoadProfile(workers: 2, TimeSpan.FromSeconds(1)) { RampUp = TimeSpan.FromMilliseconds(30) };
+
+        var result = new LoadPhase(workload, profile, time).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.Operations);
+    }
+
+    [Fact]
+    public void Only_the_async_worker_stuck_in_a_call_is_abandoned_not_one_that_finished_its_calls()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+        var workload = new Workload.Async(async () =>
+        {
+            if (Interlocked.Increment(ref entered) == 1) await release.Task;
+            else await Task.Yield();
+        });
+        var profile = new LoadProfile(workers: 2, TimeSpan.FromMilliseconds(50)) { DrainTimeout = TimeSpan.FromMilliseconds(50) };
+
+        var result = new LoadPhase(workload, profile).Run(TestContext.Current.CancellationToken);
+        release.SetResult();
+
+        Assert.Equal(1, result.AbandonedWorkers);
+        Assert.True(result.Operations > 0);
+    }
+
+    [Fact]
     public void A_phase_runs_once()
     {
         var phase = new LoadPhase(new Calls(_time).Taking(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)), _time);

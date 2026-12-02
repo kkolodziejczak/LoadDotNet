@@ -171,10 +171,13 @@ public class OpenModelTests
     [Fact]
     public void A_rate_too_low_for_a_second_arrival_in_the_window_offers_one_call_and_ends()
     {
-        var result = Run(new Calls(_time).Taking(TimeSpan.Zero), new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1e-300) });
+        var started = TimeProvider.System.GetTimestamp();
+
+        var result = Run(new Calls(_time).Taking(TimeSpan.Zero), new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1e-300), DrainTimeout = TimeSpan.FromSeconds(60) });
 
         Assert.Equal(1, result.Operations);
         Assert.Equal(0, result.Dropped);
+        Assert.True(TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(30), "The pacer waited for an arrival far beyond the window.");
     }
 
     [Fact]
@@ -228,7 +231,8 @@ public class OpenModelTests
     public void A_worker_held_between_taking_an_arrival_and_calling_it_makes_no_call_once_the_phase_is_over()
     {
         using var release = new ManualResetEventSlim();
-        var time = ManualTime.TickingWithWorkersHeldUntil(release, TimeSpan.FromTicks(10));
+        var time = ManualTime.TickingWithReadsHeld(
+            () => Thread.CurrentThread.Name?.StartsWith("LoadDotNet worker", StringComparison.Ordinal) == true, release, TimeSpan.FromTicks(10));
         var calls = 0;
         var workload = new Workload.Sync(() => Interlocked.Increment(ref calls));
         var profile = new LoadProfile(1, TimeSpan.FromMilliseconds(100)) { Rate = new ArrivalRate(1_000), DrainTimeout = TimeSpan.FromMilliseconds(10) };
@@ -238,6 +242,75 @@ public class OpenModelTests
 
         Assert.Equal(1, result.AbandonedWorkers);
         Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref calls) > 0, TimeSpan.FromMilliseconds(500)), "The worker made its call after the phase was over.");
+    }
+
+    [Fact]
+    public void An_async_worker_held_between_taking_an_arrival_and_calling_it_makes_no_call_once_the_phase_is_over()
+    {
+        // Async workers run on pool threads; the phase runs on a thread of its own, so only workers are held.
+        using var release = new ManualResetEventSlim();
+        var time = ManualTime.TickingWithReadsHeld(() => Thread.CurrentThread.IsThreadPoolThread, release, TimeSpan.FromTicks(10));
+        var calls = 0;
+        var workload = new Workload.Async(() =>
+        {
+            Interlocked.Increment(ref calls);
+            return ValueTask.CompletedTask;
+        });
+        var profile = new LoadProfile(1, TimeSpan.FromMilliseconds(100)) { Rate = new ArrivalRate(1_000), DrainTimeout = TimeSpan.FromMilliseconds(10) };
+        var cancellationToken = TestContext.Current.CancellationToken;
+        LoadPhaseResult? result = null;
+        var runner = new Thread(() => result = new LoadPhase(workload, profile, time).Run(cancellationToken)) { IsBackground = true };
+
+        runner.Start();
+        runner.Join();
+        release.Set();
+
+        Assert.Equal(1, result!.AbandonedWorkers);
+        Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref calls) > 0, TimeSpan.FromMilliseconds(500)), "The worker made its call after the phase was over.");
+    }
+
+    [Fact]
+    public void Arrivals_are_released_before_they_are_due_so_the_last_one_still_makes_the_window()
+    {
+        // The last of 2,000 arrivals is due 50 µs before the window ends: released early it runs, released late it is missed.
+        var time = ManualTime.MovedBy("LoadDotNet pacer", TimeSpan.FromMicroseconds(1));
+        var profile = new LoadProfile(1, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(20_000) { MaxQueue = 4_000 } };
+
+        var result = new LoadPhase(new Calls(time).Taking(TimeSpan.Zero), profile, time).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2_000, result.Operations);
+        Assert.Equal(0, result.Dropped);
+    }
+
+    [Fact]
+    public void An_arrival_the_pacer_reaches_exactly_at_the_end_of_the_window_is_not_offered()
+    {
+        // Each pacer read takes 50 ms: the first wait ends at 50 ms, the next read is the end of the 100 ms window.
+        var time = ManualTime.MovedBy("LoadDotNet pacer", TimeSpan.FromMilliseconds(50));
+        var profile = new LoadProfile(1, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(10) };
+
+        var result = new LoadPhase(new Calls(time).Taking(TimeSpan.Zero), profile, time).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.Operations);
+        Assert.Equal(1, result.Dropped);
+    }
+
+    [Fact]
+    public void Async_calls_never_run_on_the_pacer_thread()
+    {
+        var time = ManualTime.MovedBy("LoadDotNet pacer", TimeSpan.FromMicroseconds(1));
+        var onPacer = 0;
+        var workload = new Workload.Async(() =>
+        {
+            if (Thread.CurrentThread.Name == "LoadDotNet pacer") Interlocked.Increment(ref onPacer);
+            return ValueTask.CompletedTask;
+        });
+
+        var result = new LoadPhase(workload, new LoadProfile(1, TimeSpan.FromSeconds(0.5)) { Rate = new ArrivalRate(100) }, time)
+            .Run(TestContext.Current.CancellationToken);
+
+        Assert.True(result.Operations > 0);
+        Assert.Equal(0, onPacer);
     }
 
     [Fact]

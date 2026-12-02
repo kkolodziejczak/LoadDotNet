@@ -33,6 +33,7 @@ internal sealed class PreciseWaiter : IDisposable
         while (!cancellationToken.IsCancellationRequested)
         {
             var remaining = timestamp - _time.GetTimestamp();
+            // Stryker disable once Equality : differs by one clock tick.
             if (remaining <= 0) return true;
             // Stryker disable once all : whether to sleep or spin, and for how long, changes CPU use, not when the wait ends.
             if (_sleeps && remaining > _spinTicks) Sleep(Shorter(TimeSpan.FromSeconds((double)(remaining - _spinTicks) / _time.TimestampFrequency), SleepAtMost));
@@ -41,6 +42,7 @@ internal sealed class PreciseWaiter : IDisposable
         return false;
     }
 
+    // Stryker disable once all : used only for real sleeps, see Sleep.
     private static TimeSpan Shorter(TimeSpan first, TimeSpan second) => first < second ? first : second;
 
     // Stryker disable all : releasing the timer and event handles is not observable from a test.

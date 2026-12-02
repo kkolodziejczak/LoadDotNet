@@ -15,7 +15,7 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
     private long _failingRead = -1;
     private TimeSpan _perRead;
     private Func<Exception> _failure = () => new ClockBrokeException();
-    private ManualResetEventSlim? _workersPaused;
+    private Action<ManualTime>? _onRead;
 
     public override long TimestampFrequency => ticksPerSecond;
 
@@ -27,11 +27,15 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
         new() { _failingRead = reads + 1, _failure = () => new OperationCanceledException("clock canceled") };
 
     /// <summary>
-    /// A ticking clock whose reads on LoadDotNet worker threads block until <paramref name="release"/> is set: a worker
-    /// can be held between taking an arrival and making its call.
+    /// A ticking clock whose reads block while <paramref name="isHeld"/> holds for the reading thread and
+    /// <paramref name="release"/> is not set: a worker can be held between taking an arrival and making its call.
     /// </summary>
-    public static ManualTime TickingWithWorkersHeldUntil(ManualResetEventSlim release, TimeSpan perRead) =>
-        new() { _perRead = perRead, _workersPaused = release };
+    public static ManualTime TickingWithReadsHeld(Func<bool> isHeld, ManualResetEventSlim release, TimeSpan perRead) =>
+        new() { _perRead = perRead, _onRead = _ => { if (isHeld()) release.Wait(); } };
+
+    /// <summary>A clock that moves on only when the thread of that name reads it, so no other thread can race it on.</summary>
+    public static ManualTime MovedBy(string threadName, TimeSpan perRead) =>
+        new() { _onRead = time => { if (Thread.CurrentThread.Name == threadName) time.Advance(perRead); } };
 
     /// <summary>
     /// A clock that moves on by <paramref name="perRead"/> each time it is read, so time passes while threads wait on
@@ -42,8 +46,7 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
     public override long GetTimestamp()
     {
         if (Interlocked.Increment(ref _reads) == _failingRead) throw _failure();
-        if (_workersPaused is { } release && Thread.CurrentThread.Name?.StartsWith("LoadDotNet worker", StringComparison.Ordinal) == true)
-            release.Wait();
+        _onRead?.Invoke(this);
         if (_perRead > TimeSpan.Zero) Advance(_perRead);
         return Interlocked.Read(ref _now);
     }

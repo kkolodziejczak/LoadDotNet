@@ -85,6 +85,7 @@ public sealed class LoadPhase
     private static HashSet<Worker> CloseAdmission(CancellationTokenSource over, Worker[] workers)
     {
         over.Cancel();
+        // Stryker disable once Statement : a fence against a reordering no test can schedule.
         Interlocked.MemoryBarrier(); // pairs with the barrier in Worker.TryEnter: either it sees the cancellation, or we see it in its call
         var abandoned = workers.Where(worker => worker.InCall).ToHashSet();
         var leaving = workers.Where(worker => !abandoned.Contains(worker)).ToArray();
@@ -183,6 +184,7 @@ public sealed class LoadPhase
     /// <summary>Makes one due call and records it; false when admission had closed, so no call was made.</summary>
     private bool MakeCall(Action call, Worker worker, Window window, CancellationToken cancellationToken)
     {
+        // Stryker disable once Boolean : a refused worker that asks again is told there are no more calls.
         if (!worker.TryEnter(cancellationToken)) return false;
         var failed = Failed(call);
         worker.Leave();
@@ -224,6 +226,7 @@ public sealed class LoadPhase
         }
         catch (AggregateException)
         {
+            // Stryker disable once Boolean : either way every task has ended and the failure is rethrown.
             return true; // every task ended, and one failed or was canceled
         }
     }
@@ -260,6 +263,7 @@ public sealed class LoadPhase
         {
             Interlocked.Exchange(ref _inCall, 1);
             if (!cancellationToken.IsCancellationRequested) return true;
+            // Stryker disable once Statement : seen only by a closer that looks between the cancellation and this line, which no test can schedule.
             Volatile.Write(ref _inCall, 0);
             return false;
         }
