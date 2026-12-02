@@ -11,11 +11,12 @@ Work agreed but not scheduled yet. Items planned for a slice say which one.
 
 ## Planned
 
-- **Slice 2:** reject two `[LoadTest]` profiles with the same `Name` but different settings. BenchmarkDotNet merges
-  them into one job today, and nothing after the merge can tell.
-- **Slice 2:** validate durations up front (a window that rounds to zero gives no result).
 - **Slice 4:** per-second timeline as LoadDotNet's own CSV file; BenchmarkDotNet's own output stays unchanged.
 - **Slice 4:** give BenchmarkDotNet equal-size batches of calls instead of one measurement, so Error and StdDev
   show; Mean and Ratio stay exact.
-- **Slice 5:** document the timer floor (on Windows a tick is 100 ns, so calls shorter than that show p50 as "-").
+- **Slice 4:** the summary shows an OutlierMode column for load jobs (`DontRemove`). Decide with the batches above,
+  which are the first thing outlier removal could touch.
+- **Decide:** open model with a large `MaxQueue` and a slow service. Arrivals still queued when the window ends are
+  worked off during the drain; if that takes longer than `DrainTimeoutSeconds`, the busy workers count as abandoned
+  and the message says they were stuck in a call. Options: count the leftover arrivals as dropped, or say so.
 - **Check:** whether histogram rows allocated during the window show up in MemoryDiagnoser's Allocated column.

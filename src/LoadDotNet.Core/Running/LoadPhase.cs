@@ -60,7 +60,8 @@ public sealed class LoadPhase
         gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time.TimestampFrequency));
         WaitFor(workers, _profile.Duration + _profile.DrainTimeout);
         _observer.WindowClosed();
-        WaitFor([pacing], TimeSpan.Zero);
+        // The pacer ends with the window; it completes its task a moment after it wakes the workers for the last time.
+        WaitFor([pacing], _profile.DrainTimeout);
 
         var elapsed = _time.GetElapsedTime(gate.Window.Start);
         var finished = _recorders.Where((_, index) => workers[index].IsCompletedSuccessfully).ToArray();
