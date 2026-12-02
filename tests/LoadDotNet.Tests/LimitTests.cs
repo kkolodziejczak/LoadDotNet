@@ -1,0 +1,75 @@
+using LoadDotNet.Tests.Benchmarks;
+
+namespace LoadDotNet.Tests;
+
+/// <summary>What a user sees when a load profile sets limits, or breaks the ones it has by default.</summary>
+public class LimitTests(BenchmarkRun run)
+{
+    [Fact]
+    public void A_latency_above_its_limit_fails_the_case_and_says_by_how_much()
+    {
+        var report = run.Load("TakesOneMillisecond");
+
+        Assert.False(report.Success);
+        Assert.Matches(@"LoadDotNet: p99 latency [\d.,]+ ms is above the limit of 500 µs\. \(MaxP99Milliseconds = 0\.5\)", run.Log);
+    }
+
+    [Fact]
+    public void A_failed_call_fails_the_case_by_default()
+    {
+        var report = run.Load("MostlyWorks");
+
+        Assert.False(report.Success);
+        Assert.Matches(@"LoadDotNet: [\d,]+ of [\d,]+ calls failed \([\d.]+%\), above the limit of 0%\. \(MaxErrorRatio = 0\)", run.Log);
+    }
+
+    [Fact]
+    public void The_numbers_of_a_failed_case_are_still_in_the_log() =>
+        Assert.Matches(@"// LoadDotNet: Ops/s [\d,]+, p50 .*, Errors [\d,]+", run.Log);
+
+    [Fact]
+    public void Allowed_failed_calls_keep_the_case_passing() =>
+        Assert.True(run.Load("Call").Success);
+
+    [Fact]
+    public void An_allowed_abandoned_worker_keeps_the_case_passing_and_is_logged()
+    {
+        var report = run.Load("HangsOnceAllowed");
+
+        Assert.True(report.Success, run.Log);
+        Assert.Contains("1 workers were still inside a call when the measured phase's drain timeout ran out; their calls are left out (AllowAbandonedWorkers = true).", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_setting_out_of_range_is_reported_before_the_run_and_the_case_fails()
+    {
+        var report = run.Load("NeverMeasured");
+
+        Assert.False(report.Success);
+        Assert.Contains("has a [LoadTest] setting out of range: DurationSeconds must be from 0.001 to 86,400 (one day).", run.Log, StringComparison.Ordinal);
+        Assert.Contains("LoadDotNet: DurationSeconds must be from 0.001 to 86,400 (one day).", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_run_with_a_failed_case_exits_with_1() =>
+        Assert.Equal(1, LoadTests.ExitCode(run.Summary));
+
+    [Fact]
+    public void A_run_where_every_case_passes_exits_with_0()
+    {
+        var passing = SeparateRun.Of(typeof(StaysWithinItsLimits));
+
+        Assert.True(passing.Summary.Reports.Single().Success, passing.Log);
+        Assert.Equal(0, LoadTests.ExitCode([passing.Summary]));
+    }
+
+    [Fact]
+    public void Two_profiles_with_one_name_and_different_settings_stop_the_run_and_exit_with_1()
+    {
+        var clash = SeparateRun.Of(typeof(SameNameTwice));
+
+        Assert.True(clash.Summary.HasCriticalValidationErrors, clash.Log);
+        Assert.Contains("has [LoadTest] profiles named Load-Smoke with different settings (Workers=1, DurationSeconds=0.1, WarmupSeconds=0; Workers=2, DurationSeconds=0.1, WarmupSeconds=0); give each one its own Name.", clash.Log, StringComparison.Ordinal);
+        Assert.Equal(1, LoadTests.ExitCode(clash.Summary));
+    }
+}

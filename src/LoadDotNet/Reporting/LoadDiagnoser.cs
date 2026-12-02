@@ -66,7 +66,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
     }
 
     public IEnumerable<ValidationError> Validate(ValidationParameters validationParameters) =>
-        LoadCaseRules.Check(validationParameters.Benchmarks.Where(IsLoadCase));
+        LoadCaseRules.Check(validationParameters.Benchmarks);
 
     private void OpenChannel(DiagnoserActionParameters parameters)
     {

@@ -34,6 +34,13 @@ public sealed class LoadEngineFactory : IEngineFactory
         return new LoadEngine(engineParameters);
     }
 
+    /// <summary>
+    /// The job's settings as the attribute spells them. BenchmarkDotNet tells jobs apart by how their characteristics
+    /// print, so this keeps two profiles with the same name but different settings from being merged into one job,
+    /// and shows what a load job runs in the summary's EngineFactory column.
+    /// </summary>
+    public override string ToString() => Settings?.Describe() ?? "LoadDotNet";
+
     /// <summary>The settings a job carries; null for jobs that are not load jobs.</summary>
     internal static LoadTestSettings? SettingsOf(Job job) =>
         job.HasValue(InfrastructureMode.EngineFactoryCharacteristic) && job.Infrastructure.EngineFactory is LoadEngineFactory factory

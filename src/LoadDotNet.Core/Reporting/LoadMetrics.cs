@@ -10,7 +10,7 @@ public static class LoadMetrics
     private static MeasuredMetric[] Catalog =>
     [
         new(new("LoadDotNet.OpsPerSecond", "Ops/s", "Operations per second across all workers, failed calls included", MetricUnit.PerSecond, true, 0),
-            source => source.Result.Operations * source.OperationsPerInvoke / source.Result.Window.TotalSeconds),
+            source => source.Result.OperationsPerSecond(source.OperationsPerInvoke)),
         Percentile("LoadDotNet.P50", "p50", "Median latency of one call under load", 50, 1),
         Percentile("LoadDotNet.P90", "p90", "90th percentile latency of one call under load", 90, 2),
         Percentile("LoadDotNet.P99", "p99", "99th percentile latency of one call under load", 99, 3),

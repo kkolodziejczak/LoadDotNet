@@ -17,6 +17,14 @@ public class LoadReportTests
     }
 
     [Fact]
+    public void The_description_names_every_metric_in_its_unit()
+    {
+        var description = LoadReport.From(OneSecondOfCalls(failEvery: 4), operationsPerInvoke: 1).Describe();
+
+        Assert.Equal("Ops/s 10,000, p50 100 µs, p90 100 µs, p99 100 µs, Max 100 µs, Errors 2,500", description);
+    }
+
+    [Fact]
     public void Ops_per_second_counts_every_operation_of_every_call_over_the_window()
     {
         var report = LoadReport.From(CallsFor(seconds: 2), operationsPerInvoke: 4);

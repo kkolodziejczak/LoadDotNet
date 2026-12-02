@@ -73,19 +73,20 @@ internal sealed class LoadEngine(EngineParameters parameters) : IEngine
     private RunResults Measure()
     {
         if (!ProcessChannel.TryReadSettings(out var settings, out var problem))
-        {
-            Host.SendError($"LoadDotNet: {problem}");
-            return NoResults;
-        }
+            return Fail(problem);
+        if (settings.Problems().FirstOrDefault() is { } invalid)
+            return Fail(invalid);
         if (IterationHooks.AreUsedBy(parameters))
-        {
-            Host.SendError($"LoadDotNet: this benchmark {IterationHooks.Problem}");
-            return NoResults;
-        }
+            return Fail($"this benchmark {IterationHooks.Problem}");
         var workload = WorkloadBinder.Bind(parameters.WorkloadActionNoUnroll.Target!);
-        Host.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"// LoadDotNet: {settings.Workers} workers, {settings.WarmupSeconds} s warmup, {settings.DurationSeconds} s measured"));
-        return Warmup(workload, settings) ? MeasuredPhase(workload, settings.MeasuredProfile()) : NoResults;
+        Host.WriteLine($"// LoadDotNet: {settings.Describe()}");
+        return Warmup(workload, settings) ? MeasuredPhase(workload, settings) : NoResults;
+    }
+
+    private RunResults Fail(string problem)
+    {
+        Host.SendError($"LoadDotNet: {problem}");
+        return NoResults;
     }
 
     /// <summary>Same load, discarded: tiers up the JIT and fills connection pools. False when a call hung.</summary>
@@ -93,18 +94,20 @@ internal sealed class LoadEngine(EngineParameters parameters) : IEngine
     {
         if (settings.WarmupProfile() is not { } warmup) return true;
         var result = new LoadPhase(workload, warmup).Run();
-        return !Abandoned(result, "warmup");
+        return !Abandoned(result, "warmup", settings);
     }
 
-    private RunResults MeasuredPhase(Workload workload, LoadProfile profile)
+    private RunResults MeasuredPhase(Workload workload, LoadTestSettings settings)
     {
         var window = new MeasuredWindow(Host);
-        var result = new LoadPhase(workload, profile, observer: window).Run();
+        var result = new LoadPhase(workload, settings.MeasuredProfile(), observer: window).Run();
+        if (Abandoned(result, "measured phase", settings)) return NoResults;
+        if (result.Operations == result.Errors) return NoSuccess(result);
 
-        // The calls left out are the slowest ones: a partial result would look better than the truth.
-        if (Abandoned(result, "measured phase")) return NoResults;
-        ReportNoSuccess(result);
-        ProcessChannel.WriteReport(LoadReport.From(result, OperationsPerInvoke));
+        var report = LoadReport.From(result, OperationsPerInvoke);
+        Host.WriteLine($"// LoadDotNet: {report.Describe()}");
+        if (BrokenLimits(result, settings)) return NoResults;
+        ProcessChannel.WriteReport(report);
         var operations = Math.Max(result.Operations * OperationsPerInvoke, 1);
         return new RunResults(Measurements.Of(result, OperationsPerInvoke), OutlierMode.DontRemove,
             parameters.MeasureExtraStats ? window.Gc(operations) : GcStats.Empty,
@@ -113,23 +116,40 @@ internal sealed class LoadEngine(EngineParameters parameters) : IEngine
     }
 
     /// <summary>
-    /// Without a successful call there is no latency to report, so BenchmarkDotNet marks the case as failed; this
-    /// says why instead of leaving an unexplained NA row.
+    /// The calls left out of a result with abandoned workers are the slowest ones: it would look better than the
+    /// truth, so it fails the case unless the settings allow it. Either way [GlobalCleanup] would race the stuck call.
     /// </summary>
-    private void ReportNoSuccess(LoadPhaseResult result)
-    {
-        if (result.Operations > result.Errors) return;
-        Host.SendError(result.Operations == 0
-            ? "LoadDotNet: no call completed in the measured window."
-            : string.Create(CultureInfo.InvariantCulture, $"LoadDotNet: all {result.Operations:N0} calls failed."));
-    }
-
-    private bool Abandoned(LoadPhaseResult result, string phase)
+    private bool Abandoned(LoadPhaseResult result, string phase, LoadTestSettings settings)
     {
         if (result.AbandonedWorkers == 0) return false;
         _workersAbandoned = true;
-        Host.SendError(string.Create(CultureInfo.InvariantCulture,
-            $"LoadDotNet: {result.AbandonedWorkers} workers were still inside a call when the {phase}'s drain timeout ran out; the case has no result."));
+        var stuck = string.Create(CultureInfo.InvariantCulture,
+            $"{result.AbandonedWorkers} workers were still inside a call when the {phase}'s drain timeout ran out");
+        if (settings.AllowAbandonedWorkers)
+        {
+            Host.WriteLine($"// LoadDotNet: {stuck}; their calls are left out (AllowAbandonedWorkers = true).");
+            return false;
+        }
+        Fail($"{stuck}; the case has no result. Set AllowAbandonedWorkers = true to report the calls that finished.");
         return true;
+    }
+
+    /// <summary>
+    /// Without a successful call there is no latency to report, so the case fails whatever the limits allow; this
+    /// says why instead of leaving an unexplained NA row.
+    /// </summary>
+    private RunResults NoSuccess(LoadPhaseResult result) => Fail(result.Operations == 0
+        ? "no call completed in the measured window."
+        : string.Create(CultureInfo.InvariantCulture, $"all {result.Operations:N0} calls failed."));
+
+    /// <summary>Reports every limit the measured window broke; true when there was one.</summary>
+    private bool BrokenLimits(LoadPhaseResult result, LoadTestSettings settings)
+    {
+        var broken = settings.Thresholds()
+            .Select(limit => (Violation: limit.Threshold.Check(result, OperationsPerInvoke), limit.Setting))
+            .Where(limit => limit.Violation is not null)
+            .ToArray();
+        foreach (var (violation, setting) in broken) Fail($"{violation} ({setting})");
+        return broken.Length > 0;
     }
 }

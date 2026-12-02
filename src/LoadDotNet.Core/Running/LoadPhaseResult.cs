@@ -37,6 +37,10 @@ public sealed class LoadPhaseResult
     /// <summary>One entry per second of the window, by the second each call started in.</summary>
     public IReadOnlyList<TimelineSecond> Timeline { get; }
 
+    /// <summary>Operations per second across all workers, failed calls included.</summary>
+    /// <param name="operationsPerInvoke">Operations one call performs; at least 1.</param>
+    public double OperationsPerSecond(long operationsPerInvoke) => Operations * operationsPerInvoke / Window.TotalSeconds;
+
     internal static LoadPhaseResult Merge(WorkerRecorder[] recorders, int abandonedWorkers, TimeSpan window, TimeSpan elapsed)
     {
         var latency = new LatencyHistogram();

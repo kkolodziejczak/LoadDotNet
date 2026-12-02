@@ -21,6 +21,7 @@ LoadDotNet.Core.Reporting.LoadMetrics
 LoadDotNet.Core.Reporting.LoadReport
 LoadDotNet.Core.Reporting.LoadReport.<Clone>$() -> LoadDotNet.Core.Reporting.LoadReport!
 LoadDotNet.Core.Reporting.LoadReport.Deconstruct(out int Version, out System.Collections.Generic.IReadOnlyDictionary<string!, double>! Metrics) -> void
+LoadDotNet.Core.Reporting.LoadReport.Describe() -> string!
 LoadDotNet.Core.Reporting.LoadReport.Equals(LoadDotNet.Core.Reporting.LoadReport? other) -> bool
 LoadDotNet.Core.Reporting.LoadReport.LoadReport(int Version, System.Collections.Generic.IReadOnlyDictionary<string!, double>! Metrics) -> void
 LoadDotNet.Core.Reporting.LoadReport.Metrics.get -> System.Collections.Generic.IReadOnlyDictionary<string!, double>!
@@ -61,6 +62,7 @@ LoadDotNet.Core.Running.LoadPhaseResult.Elapsed.get -> System.TimeSpan
 LoadDotNet.Core.Running.LoadPhaseResult.Errors.get -> long
 LoadDotNet.Core.Running.LoadPhaseResult.LatencyNanoseconds.get -> LoadDotNet.Core.Recording.LatencyHistogram!
 LoadDotNet.Core.Running.LoadPhaseResult.Operations.get -> long
+LoadDotNet.Core.Running.LoadPhaseResult.OperationsPerSecond(long operationsPerInvoke) -> double
 LoadDotNet.Core.Running.LoadPhaseResult.Timeline.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.TimelineSecond>!
 LoadDotNet.Core.Running.LoadPhaseResult.Window.get -> System.TimeSpan
 LoadDotNet.Core.Running.LoadProfile
@@ -71,6 +73,13 @@ LoadDotNet.Core.Running.LoadProfile.Duration.get -> System.TimeSpan
 LoadDotNet.Core.Running.LoadProfile.Equals(LoadDotNet.Core.Running.LoadProfile? other) -> bool
 LoadDotNet.Core.Running.LoadProfile.LoadProfile(int workers, System.TimeSpan duration) -> void
 LoadDotNet.Core.Running.LoadProfile.Workers.get -> int
+LoadDotNet.Core.Thresholds.ErrorRatioLimit
+LoadDotNet.Core.Thresholds.ErrorRatioLimit.ErrorRatioLimit(double ratio) -> void
+LoadDotNet.Core.Thresholds.LatencyLimit
+LoadDotNet.Core.Thresholds.LatencyLimit.LatencyLimit(double percentile, System.TimeSpan limit) -> void
+LoadDotNet.Core.Thresholds.LoadThreshold
+LoadDotNet.Core.Thresholds.ThroughputFloor
+LoadDotNet.Core.Thresholds.ThroughputFloor.ThroughputFloor(double operationsPerSecond) -> void
 LoadDotNet.Core.Workloads.Workload
 LoadDotNet.Core.Workloads.Workload.Async
 LoadDotNet.Core.Workloads.Workload.Async.Async(System.Func<System.Threading.Tasks.ValueTask>! Call) -> void
@@ -85,6 +94,7 @@ LoadDotNet.Core.Workloads.Workload.Sync.Deconstruct(out System.Action! Call) -> 
 LoadDotNet.Core.Workloads.Workload.Sync.Equals(LoadDotNet.Core.Workloads.Workload.Sync? other) -> bool
 LoadDotNet.Core.Workloads.Workload.Sync.Sync(System.Action! Call) -> void
 LoadDotNet.Core.Workloads.Workload.Workload(LoadDotNet.Core.Workloads.Workload! original) -> void
+abstract LoadDotNet.Core.Thresholds.LoadThreshold.Check(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> string?
 abstract LoadDotNet.Core.Workloads.Workload.<Clone>$() -> LoadDotNet.Core.Workloads.Workload!
 const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 1 -> int
 override LoadDotNet.Core.Recording.TimelineSecond.GetHashCode() -> int
@@ -97,6 +107,9 @@ override LoadDotNet.Core.Reporting.MetricDefinition.ToString() -> string!
 override LoadDotNet.Core.Running.LoadProfile.Equals(object? obj) -> bool
 override LoadDotNet.Core.Running.LoadProfile.GetHashCode() -> int
 override LoadDotNet.Core.Running.LoadProfile.ToString() -> string!
+override LoadDotNet.Core.Thresholds.ErrorRatioLimit.Check(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> string?
+override LoadDotNet.Core.Thresholds.LatencyLimit.Check(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> string?
+override LoadDotNet.Core.Thresholds.ThroughputFloor.Check(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> string?
 override LoadDotNet.Core.Workloads.Workload.Async.<Clone>$() -> LoadDotNet.Core.Workloads.Workload.Async!
 override LoadDotNet.Core.Workloads.Workload.Async.Equals(object? obj) -> bool
 override LoadDotNet.Core.Workloads.Workload.Async.GetHashCode() -> int

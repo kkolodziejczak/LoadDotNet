@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 using LoadDotNet.Core.Running;
+using LoadDotNet.Core.Shared;
 
 namespace LoadDotNet.Core.Reporting;
 
@@ -24,6 +26,16 @@ public sealed record LoadReport(int Version, IReadOnlyDictionary<string, double>
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(operationsPerInvoke);
         return new LoadReport(CurrentVersion, new Dictionary<string, double>(LoadMetrics.Measure(result, operationsPerInvoke)));
     }
+
+    /// <summary>
+    /// One line for a log: each metric this build knows, in report order, with its unit ("p99 1.2 ms").
+    /// </summary>
+    public string Describe() => string.Join(", ", LoadMetrics.All
+        .Where(definition => Metrics.ContainsKey(definition.Id))
+        .Select(definition => $"{definition.DisplayName} {Format(Metrics[definition.Id], definition.Unit)}"));
+
+    private static string Format(double value, MetricUnit unit) =>
+        unit == MetricUnit.Nanoseconds ? Durations.Format(value) : value.ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>The report as JSON.</summary>
     public string ToJson() => JsonSerializer.Serialize(this);
