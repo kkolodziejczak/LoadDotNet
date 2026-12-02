@@ -34,19 +34,36 @@ internal static class LoadCaseRules
             .ToArray();
         return loadCases
             .SelectMany(loadCase => Rules.SelectMany(rule => rule(loadCase.Case, loadCase.Settings)).Select(problem => Error(loadCase.Case, problem)))
-            .Concat(SameNameDifferentSettings(loadCases));
+            .Concat(SameNameDifferentSettings(loadCases))
+            .Concat(ExtraRunDiagnosers(loadCases));
     }
 
     private static IEnumerable<string> Problem(bool broken, string problem) => broken ? [problem] : [];
 
     /// <summary>How many processes BenchmarkDotNet 0.15 starts for a job: its launch count, else 2 with launch-variance analysis.</summary>
     private static int Launches(Job job) =>
-        job.HasValue(RunMode.LaunchCountCharacteristic) ? job.Run.LaunchCount
+        job.HasValue(RunMode.LaunchCountCharacteristic) ? Math.Max(1, job.Run.LaunchCount) // BenchmarkDotNet runs 0 as 1
         : job.ResolveValue(AccuracyMode.AnalyzeLaunchVarianceCharacteristic, EnvironmentResolver.Instance) ? 2
         : 1;
 
     private static ValidationError Error(BenchmarkCase benchmarkCase, string problem) =>
         new(isCritical: false, $"LoadDotNet: {benchmarkCase.DisplayInfo} {problem}", benchmarkCase);
+
+    /// <summary>
+    /// Diagnosers that need an extra run of the benchmark (profilers such as [EventPipeProfiler]) get it in a process
+    /// started without LoadDotNet's diagnoser, so the load engine has no settings there and the profiler no data, while
+    /// the case still reports success. Critical: the combination cannot work, and nothing after the run would say so.
+    /// </summary>
+    private static IEnumerable<ValidationError> ExtraRunDiagnosers((BenchmarkCase Case, LoadTestSettings Settings)[] loadCases) =>
+        loadCases
+            .Select(loadCase => (loadCase.Case, Diagnosers: loadCase.Case.Config.GetDiagnosers()
+                .Where(diagnoser => diagnoser.GetRunMode(loadCase.Case) == BenchmarkDotNet.Diagnosers.RunMode.ExtraRun)
+                .Select(diagnoser => diagnoser.GetType().Name)
+                .ToArray()))
+            .Where(loadCase => loadCase.Diagnosers.Length > 0)
+            .Select(loadCase => new ValidationError(isCritical: true,
+                $"LoadDotNet: {loadCase.Case.DisplayInfo} uses {string.Join(", ", loadCase.Diagnosers)}, which needs an extra run of the benchmark; load jobs do not support that. Profile the load job without an extra run, or move the profiler to a micro-benchmark job.",
+                loadCase.Case));
 
     /// <summary>
     /// Two profiles of one method with the same job name but different settings would show as two rows nobody can

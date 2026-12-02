@@ -56,7 +56,7 @@ internal sealed record LoadTestSettings
     /// "Load-16w-30s".
     /// </summary>
     public string DefaultJobName() => string.Create(CultureInfo.InvariantCulture,
-        $"Load-{(TargetRps > 0 ? $"{TargetRps}rps-" : "")}{Workers}w{Suffix(DurationSeconds, Default.DurationSeconds, "s")}{Suffix(WarmupSeconds, Default.WarmupSeconds, "s-warmup")}{Suffix(DrainTimeoutSeconds, Default.DrainTimeoutSeconds, "s-drain")}{Suffix(RampUpSeconds, Default.RampUpSeconds, "s-ramp")}");
+        $"Load-{(TargetRps > 0 ? TargetRps.ToString(CultureInfo.InvariantCulture) + "rps-" : "")}{Workers}w{Suffix(DurationSeconds, Default.DurationSeconds, "s")}{Suffix(WarmupSeconds, Default.WarmupSeconds, "s-warmup")}{Suffix(DrainTimeoutSeconds, Default.DrainTimeoutSeconds, "s-drain")}{Suffix(RampUpSeconds, Default.RampUpSeconds, "s-ramp")}");
 
     private static string Suffix(double value, double defaultValue, string unit) =>
         value == defaultValue ? "" : string.Create(CultureInfo.InvariantCulture, $"-{value}{unit}");
@@ -75,12 +75,12 @@ internal sealed record LoadTestSettings
     private IEnumerable<(bool Holds, string Problem)> Rules() =>
     [
         (Workers is >= 1 and <= MaxWorkers, "Workers must be 0 (one per logical processor) or up to 100,000."),
-        (TimelineBytes() <= MaxTimelineBytes, $"Workers × DurationSeconds is too large: each worker keeps 24 bytes per second of the window, {TimelineBytes() / (1L << 30):0.#} GiB here, and at most 1 GiB is allowed. Use fewer workers or a shorter window."),
-        (DurationSeconds is >= 0.001 and <= MaxSeconds, "DurationSeconds must be from 0.001 to 86,400 (one day)."),
+        (TimelineBytes() <= MaxTimelineBytes, $"Workers × the longer of DurationSeconds and WarmupSeconds is too large: each worker keeps 24 bytes per second of a phase, {TimelineBytes() / (1L << 30):0.#} GiB here, and at most 1 GiB is allowed. Use fewer workers or shorter phases."),
+        (DurationIsValid, "DurationSeconds must be from 0.001 to 86,400 (one day)."),
         (WarmupSeconds is 0 or (>= 0.001 and <= MaxSeconds), "WarmupSeconds must be 0 (no warmup) or from 0.001 to 86,400 (one day)."),
         (DrainTimeoutSeconds is >= 0 and <= MaxSeconds, "DrainTimeoutSeconds must be from 0 to 86,400 (one day)."),
-        (RampUpSeconds >= 0 && RampUpSeconds < DurationSeconds && DurationSeconds <= MaxSeconds
-            && TimeSpan.FromSeconds(RampUpSeconds) < TimeSpan.FromSeconds(DurationSeconds),
+        (!DurationIsValid || (RampUpSeconds >= 0 && RampUpSeconds < DurationSeconds
+            && TimeSpan.FromSeconds(RampUpSeconds) < TimeSpan.FromSeconds(DurationSeconds)),
             "RampUpSeconds must be from 0 (no ramp-up) to less than DurationSeconds."),
         (TargetRps is >= 0 and <= ArrivalRate.MaxPerSecond, "TargetRps must be 0 (closed model: workers call back to back) or up to 10,000,000."),
         (MaxQueue is >= 0 and <= MaxQueueLength, "MaxQueue must be 0 (the default queue) or up to 10,000,000."),
@@ -91,6 +91,9 @@ internal sealed record LoadTestSettings
         (MaxErrorRatio is >= 0 and <= 1, "MaxErrorRatio must be from 0 (no failed call allowed) to 1 (any number of failed calls)."),
         (MaxDroppedRatio is >= 0 and <= 1, "MaxDroppedRatio must be from 0 (no dropped arrival allowed) to 1 (any number of dropped arrivals)."),
     ];
+
+    /// <summary>A ramp-up is checked against the window only once the window itself is valid.</summary>
+    private bool DurationIsValid => DurationSeconds is >= 0.001 and <= MaxSeconds;
 
     /// <summary>What the per-second timelines of the longer phase take, at most; NaN windows count as nothing here.</summary>
     private double TimelineBytes() =>

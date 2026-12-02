@@ -1,3 +1,4 @@
+using System.Globalization;
 using BenchmarkDotNet.Reports;
 using LoadDotNet.Core.Reporting;
 
@@ -96,6 +97,23 @@ public class LoadTestTests(BenchmarkRun run)
         Assert.False(report.Success);
         Assert.Matches(@"LoadDotNet: UsesIterationSetup\.NeedsIterationSetup: .* has \[IterationSetup\]", run.Log);
         Assert.Contains("LoadDotNet: this benchmark has [IterationSetup]", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_job_name_reads_the_same_in_every_culture()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pl-PL");
+        try
+        {
+            var job = new LoadTestAttribute { TargetRps = 0.5, Workers = 4, DurationSeconds = 0.5 }.Config.GetJobs().Single();
+
+            Assert.Equal("Load-0.5rps-4w-0.5s", job.Id);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 
     [Fact]

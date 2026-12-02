@@ -57,16 +57,43 @@ internal sealed class PacedArrivals : ArrivalModel
             if (!gate.Pass()) return;
             var window = gate.Window;
             using var waiter = new PreciseWaiter(_time);
-            for (long arrival = 0; DueInWindow(arrival, window, out var due) && waiter.WaitUntil(due - _lead, cancellationToken); arrival++)
-            {
-                Interlocked.Increment(ref _offered);
-                if (!_queue.TryWrite(due)) Interlocked.Increment(ref _dropped);
-            }
+            var next = Offer(window, waiter, cancellationToken);
+            if (!cancellationToken.IsCancellationRequested) CountUnoffered(next, window);
             waiter.WaitUntil(window.End, cancellationToken);
         }
         finally
         {
             _queue.Complete();
+        }
+    }
+
+    /// <summary>
+    /// Offers each arrival when it falls due, until the schedule leaves the window, the window is over, or the phase
+    /// is cancelled. Returns the first arrival not offered.
+    /// </summary>
+    private long Offer(Window window, PreciseWaiter waiter, CancellationToken cancellationToken)
+    {
+        long arrival = 0;
+        for (; DueInWindow(arrival, window, out var due) && waiter.WaitUntil(due - _lead, cancellationToken); arrival++)
+        {
+            // A pacer that fell behind (a rate this machine cannot offer) must not go on offering after the window.
+            if (_time.GetTimestamp() >= window.End) break;
+            Interlocked.Increment(ref _offered);
+            if (!_queue.TryWrite(due)) Interlocked.Increment(ref _dropped);
+        }
+        return arrival;
+    }
+
+    /// <summary>
+    /// Arrivals due in the window that the pacer did not get to before it ended: the target rate was not offered, so
+    /// they count as offered and dropped, like arrivals that found the queue full.
+    /// </summary>
+    private void CountUnoffered(long arrival, Window window)
+    {
+        for (; DueInWindow(arrival, window, out _); arrival++)
+        {
+            Interlocked.Increment(ref _dropped);
+            Interlocked.Increment(ref _offered);
         }
     }
 

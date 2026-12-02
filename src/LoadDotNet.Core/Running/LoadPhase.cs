@@ -13,6 +13,9 @@ public sealed class LoadPhase
     /// <summary>How long workers between calls get to leave once admission closes.</summary>
     private static readonly TimeSpan LeaveWithin = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>How long the pacer may take to finish once the workers are done.</summary>
+    private static readonly TimeSpan PacerEndsWithin = TimeSpan.FromSeconds(1);
+
     private readonly Workload _workload;
     private readonly LoadProfile _profile;
     private readonly TimeProvider _time;
@@ -56,15 +59,15 @@ public sealed class LoadPhase
         using var gate = new StartGate(_profile.Workers + _arrivals.Pacers);
         using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var pacing = _arrivals.Start(gate, over.Token);
-        var workers = StartWorkers(gate, over.Token);
+        var workers = StartWorkers(gate, pacing, over.Token);
         // Stryker disable once Statement : timing rule (no worker starts late into the window); a test would need control over thread start-up.
         gate.WaitForAll();
         _observer.WindowOpening();
-        gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time.TimestampFrequency));
+        gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time));
         var abandoned = WaitFor([.. workers.Select(worker => worker.Task)], _profile.Duration + _profile.DrainTimeout) ? [] : CloseAdmission(over, workers);
         _observer.WindowClosed();
-        // The pacer ends with the window; it completes its task a moment after it wakes the workers for the last time.
-        WaitFor([pacing], _profile.DrainTimeout);
+        // The pacer ends with the window, at most one short sleep later, so this wait does not depend on the drain timeout.
+        WaitFor([pacing], PacerEndsWithin);
         RethrowFailure([.. workers.Select(worker => worker.Task), pacing]);
 
         var elapsed = _time.GetElapsedTime(gate.Window.Start);
@@ -92,7 +95,7 @@ public sealed class LoadPhase
     }
 
     /// <summary>Starts one worker per recorder. If one fails to start, those already started are sent home.</summary>
-    private Worker[] StartWorkers(StartGate gate, CancellationToken cancellationToken)
+    private Worker[] StartWorkers(StartGate gate, Task pacing, CancellationToken cancellationToken)
     {
         var workers = new List<Worker>(_recorders.Length);
         try
@@ -104,7 +107,7 @@ public sealed class LoadPhase
         catch
         {
             gate.Abort();
-            Task.WaitAll([.. workers.Select(worker => worker.Task)], CancellationToken.None);
+            Task.WaitAll([.. workers.Select(worker => worker.Task), pacing], CancellationToken.None);
             throw;
         }
         // Stryker restore Statement,Block

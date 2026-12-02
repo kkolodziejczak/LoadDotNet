@@ -97,6 +97,15 @@ public class LimitTests(BenchmarkRun run)
     }
 
     [Fact]
+    public void A_profiler_that_needs_an_extra_run_stops_the_run_with_a_reason()
+    {
+        var profiled = SeparateRun.Of(typeof(ProfiledUnderLoad));
+
+        Assert.True(profiled.Summary.HasCriticalValidationErrors, profiled.Log);
+        Assert.Contains("uses EventPipeProfiler, which needs an extra run of the benchmark; load jobs do not support that.", profiled.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Two_profiles_with_one_name_and_different_settings_stop_the_run_and_exit_with_1()
     {
         var clash = SeparateRun.Of(typeof(SameNameTwice));

@@ -19,6 +19,7 @@ internal sealed class ArrivalQueue(int capacity)
         if (Volatile.Read(ref _count) >= capacity) return false;
         Interlocked.Increment(ref _count);
         _due.Enqueue(due);
+        Interlocked.MemoryBarrier(); // the arrival is visible before we look for a parked worker (see Park)
         WakeOne();
         return true;
     }
@@ -27,6 +28,9 @@ internal sealed class ArrivalQueue(int capacity)
     public void Complete()
     {
         _completed = true;
+        // Without a full barrier this read of the idle queue may happen before the write above is visible, while a
+        // parking worker reads _completed as false: neither sees the other, and the worker waits forever.
+        Interlocked.MemoryBarrier();
         while (_idle.TryDequeue(out var waiter)) waiter.TrySignal();
     }
 
@@ -48,6 +52,7 @@ internal sealed class ArrivalQueue(int capacity)
     public void Park(Waiter waiter)
     {
         _idle.Enqueue(waiter);
+        Interlocked.MemoryBarrier(); // pairs with the barriers in TryWrite and Complete
         if (!_due.IsEmpty || _completed) waiter.TrySignal();
     }
 

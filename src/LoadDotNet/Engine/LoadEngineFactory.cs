@@ -3,6 +3,7 @@ using BenchmarkDotNet.Engines;
 using BenchmarkDotNet.Jobs;
 using LoadDotNet.Configuration;
 using LoadDotNet.Transport;
+using LoadDotNet.Validation;
 
 namespace LoadDotNet.Engine;
 
@@ -34,7 +35,8 @@ public sealed class LoadEngineFactory : IEngineFactory
     public IEngine CreateReadyToRun(EngineParameters engineParameters)
     {
         ArgumentNullException.ThrowIfNull(engineParameters);
-        var runnable = ProcessChannel.TryReadSettings(out var settings, out _) && !settings.Problems().Any();
+        var runnable = ProcessChannel.TryReadSettings(out var settings, out _) && !settings.Problems().Any()
+            && !IterationHooks.AreUsedBy(engineParameters);
         if (runnable) engineParameters.GlobalSetupAction?.Invoke();
         return new LoadEngine(engineParameters, globalSetupRan: runnable);
     }

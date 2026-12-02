@@ -70,6 +70,21 @@ public class OpenModelTests
     }
 
     [Fact]
+    public void A_rate_the_pacer_cannot_keep_up_with_counts_what_it_missed_as_dropped_and_stops_with_the_window()
+    {
+        // Each clock read moves time on 1 ms, so the pacer gets to about one arrival per 2 ms while 20 fall due. Going
+        // on through all 1,000 would take it about 2 s past a 0.1 s window; the queue of 1 keeps the backlog small.
+        var time = ManualTime.Ticking(TimeSpan.FromMilliseconds(1));
+        var profile = new LoadProfile(1, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(10_000) { MaxQueue = 1 } };
+
+        var result = new LoadPhase(new Calls(time).Taking(TimeSpan.Zero), profile, time).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1_000, result.Offered);
+        Assert.Equal(1_000, result.Operations + result.Dropped);
+        Assert.True(result.Elapsed < TimeSpan.FromSeconds(0.3), $"The phase ran {result.Elapsed}.");
+    }
+
+    [Fact]
     public void A_free_sync_worker_starts_each_call_when_it_is_due_not_when_it_was_released()
     {
         // Each call takes 20 µs; arrivals are released 100 µs early. A call started on its due time takes at least its

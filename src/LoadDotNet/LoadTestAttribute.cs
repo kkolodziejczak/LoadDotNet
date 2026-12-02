@@ -130,6 +130,7 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
     /// <summary>
     /// When true, a worker still inside a call after <see cref="DrainTimeoutSeconds"/> no longer fails the case: the
     /// result leaves that worker's calls out, so it looks better than the truth, and [GlobalCleanup] is still skipped.
+    /// A worker stuck in the warmup stays in its call while the measured phase runs.
     /// Default false.
     /// </summary>
     public bool AllowAbandonedWorkers { get; set; }
