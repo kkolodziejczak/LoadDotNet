@@ -62,6 +62,8 @@ jobs:
 
   mutation:
     name: Mutation testing (core)
+    # Mutants are only worth testing against a suite that passes: wait for both build-and-test jobs.
+    needs: build
     runs-on: ubuntu-latest
     steps:
       # actions/checkout cannot fetch from a SHA-256 repository, so check out with git directly.

@@ -54,7 +54,10 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
 
     private long Ticks(TimeSpan span) => span.Ticks * ticksPerSecond / TimeSpan.TicksPerSecond;
 
-    /// <summary>Fires once, on the thread pool like a real timer; periodic timers are not needed by any test.</summary>
+    /// <summary>
+    /// Fires once, on a thread of its own: a test whose async workers block pool threads (on a 2-core CI runner that is
+    /// the whole pool) must not starve the timer that wakes the next worker. Periodic timers are not needed by any test.
+    /// </summary>
     private sealed class ManualTimer(ManualTime time, TimerCallback callback, object? state) : ITimer
     {
         public long DueAt { get; private set; }
@@ -74,7 +77,7 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
             return true;
         }
 
-        public void Fire() => ThreadPool.UnsafeQueueUserWorkItem(_ => callback(state), null);
+        public void Fire() => new Thread(() => callback(state)) { IsBackground = true, Name = "ManualTime timer" }.Start();
 
         public void Dispose() => Unschedule();
 

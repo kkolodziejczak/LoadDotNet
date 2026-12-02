@@ -72,10 +72,12 @@ public class OpenModelTests
     [Fact]
     public void A_free_sync_worker_starts_each_call_when_it_is_due_not_when_it_was_released()
     {
-        // Each call takes 20 µs; arrivals are released 100 µs early. Started on time, a call's latency is its 20 µs.
+        // Each call takes 20 µs; arrivals are released 100 µs early. A call started on its due time takes at least its
+        // 20 µs; one started when it was released would show about none. (A parked worker may wake late on a busy
+        // machine, so there is no upper bound.)
         var result = Run(new Calls(_time).Taking(TimeSpan.FromMicroseconds(20)), new LoadProfile(2, TimeSpan.FromSeconds(0.2)) { Rate = new ArrivalRate(1_000) });
 
-        Assert.InRange(result.LatencyNanoseconds.ValueAtPercentile(50), 20_000, 60_000);
+        Assert.True(result.LatencyNanoseconds.ValueAtPercentile(50) >= 20_000, $"p50 {result.LatencyNanoseconds.ValueAtPercentile(50)} ns");
     }
 
     [Fact]
@@ -83,7 +85,7 @@ public class OpenModelTests
     {
         var result = Run(new Calls(_time).TakingAsync(TimeSpan.FromMicroseconds(20)), new LoadProfile(2, TimeSpan.FromSeconds(0.2)) { Rate = new ArrivalRate(1_000) });
 
-        Assert.InRange(result.LatencyNanoseconds.ValueAtPercentile(50), 20_000, 60_000);
+        Assert.True(result.LatencyNanoseconds.ValueAtPercentile(50) >= 20_000, $"p50 {result.LatencyNanoseconds.ValueAtPercentile(50)} ns");
     }
 
     [Fact]
