@@ -8,7 +8,7 @@ Every load profile is configured through `[LoadTest]` properties. Settings are v
 |---|---|---|---|
 | `Workers` | `0` (one per logical processor) | `0` to `100,000` | Concurrent callers in the closed model; maximum calls in flight in the open model. |
 | `TargetRps` | `0` (closed model) | `0` to `10,000,000` | Open model arrival rate in calls per second. `0` keeps the closed model. |
-| `MaxQueue` | `0` (default queue) | `0` to `10,000,000`; only with `TargetRps > 0` | Open model limit on how many due calls may wait for a free worker before new arrivals are dropped. |
+| `MaxQueue` | `0` (default queue) | `0` to `10,000,000`; only with `TargetRps > 0` | Open model limit on how many due calls may wait for a free worker before new arrivals are dropped. The queue gets a few more slots on top for calls released 100 µs early (1 at 10,000 calls per second), and a call that is already due can use them too. |
 
 When `MaxQueue` is `0`, the queue allows the larger of `Workers` and 10 ms worth of arrivals (plus room for arrivals released 100 µs early). Setting `MaxQueue` without `TargetRps > 0` fails validation up front.
 

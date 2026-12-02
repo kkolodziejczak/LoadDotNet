@@ -77,7 +77,6 @@ internal sealed class PacedArrivals : ArrivalModel
     private bool DueInWindow(long arrival, Window window, out long due)
     {
         var dueSeconds = _schedule.DueSeconds(arrival);
-        // Stryker disable once all : the seconds check only guards against overflow at absurdly low rates; at any other rate the tick check below decides alone.
         due = dueSeconds < _windowSeconds ? window.Start + Clock.Ticks(dueSeconds, _time) : window.End;
         return due < window.End;
     }

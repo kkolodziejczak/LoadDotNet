@@ -1,6 +1,6 @@
 # Reading results
 
-LoadDotNet reports its metrics as BenchmarkDotNet columns, so they appear in the console summary table and in every exporter (CSV, HTML, JSON, Markdown).
+LoadDotNet reports its metrics as BenchmarkDotNet columns, so they appear in the console summary table and in BenchmarkDotNet's exporters: CSV, HTML, Markdown, and the full JSON export. The brief JSON export leaves all metrics out, BenchmarkDotNet's own included.
 
 Here is real output from running `samples/LoadDotNet.Samples --filter *OrdersApi*` against `SampleApi` on localhost (Intel Core i7-11850H, Windows 11 (10.0.26300), .NET 10.0.14, BenchmarkDotNet 0.15.8, measured 2026-12-02, exit code 0):
 

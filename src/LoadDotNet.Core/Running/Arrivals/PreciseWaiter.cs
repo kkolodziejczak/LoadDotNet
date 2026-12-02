@@ -5,7 +5,6 @@ namespace LoadDotNet.Core.Running.Arrivals;
 /// then spins the last <see cref="SpinFor"/>. Only the system clock is slept on, since only its time passes while
 /// the thread sleeps; any other clock is spun on until it gets there.
 /// </summary>
-// Stryker disable all : its sleeps run only on the real system clock, which unit tests replace; sleeping less or more only changes CPU use. The BenchmarkDotNet integration tests run it.
 internal sealed class PreciseWaiter : IDisposable
 {
     private static readonly TimeSpan SpinFor = TimeSpan.FromMilliseconds(1);
@@ -24,6 +23,7 @@ internal sealed class PreciseWaiter : IDisposable
         _time = time;
         _spinTicks = Clock.Ticks(SpinFor, time);
         _sleeps = ReferenceEquals(time, TimeProvider.System);
+        // Stryker disable once all : the Windows timer is created only for the real system clock, which unit tests replace.
         _timer = _sleeps ? HighResolutionTimer.TryCreate() : null;
     }
 
@@ -34,6 +34,7 @@ internal sealed class PreciseWaiter : IDisposable
         {
             var remaining = timestamp - _time.GetTimestamp();
             if (remaining <= 0) return true;
+            // Stryker disable once all : whether to sleep or spin, and for how long, changes CPU use, not when the wait ends.
             if (_sleeps && remaining > _spinTicks) Sleep(Shorter(TimeSpan.FromSeconds((double)(remaining - _spinTicks) / _time.TimestampFrequency), SleepAtMost));
             else Thread.SpinWait(20);
         }
@@ -42,12 +43,15 @@ internal sealed class PreciseWaiter : IDisposable
 
     private static TimeSpan Shorter(TimeSpan first, TimeSpan second) => first < second ? first : second;
 
+    // Stryker disable all : releasing the timer and event handles is not observable from a test.
     public void Dispose()
     {
         _timer?.Dispose();
         _neverSet.Dispose();
     }
+    // Stryker restore all
 
+    // Stryker disable all : sleeps happen only on the real system clock, which unit tests replace; sleeping less or more changes CPU use, not results. The BenchmarkDotNet integration tests run it.
     /// <summary>
     /// Windows' default timer ticks every 15.6 ms; its high-resolution timer wakes within about 0.5 ms. Elsewhere a
     /// timed wait is already that accurate.
@@ -57,4 +61,5 @@ internal sealed class PreciseWaiter : IDisposable
         if (_timer?.Sleep(span) == true) return;
         _neverSet.Wait(span);
     }
+    // Stryker restore all
 }

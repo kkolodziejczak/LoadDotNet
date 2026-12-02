@@ -59,7 +59,6 @@ internal sealed class BlockingWaiter : Waiter
 /// <summary>Parks an async worker without a thread and without a new task per wait.</summary>
 internal sealed class AwaitableWaiter : Waiter, IValueTaskSource
 {
-    // Stryker disable once all : inline continuations would run a worker on the pacer thread, which slows pacing but changes no count a test can check reliably.
     private ManualResetValueTaskSourceCore<bool> _core = new() { RunContinuationsAsynchronously = true };
 
     public ValueTask Prepare()
@@ -69,7 +68,7 @@ internal sealed class AwaitableWaiter : Waiter, IValueTaskSource
         return new ValueTask(this, _core.Version);
     }
 
-    // Stryker disable once all : the awaited result is not read; only completion matters.
+    // Stryker disable once Boolean : the awaited result is never read; only that the wait completes matters.
     protected override void Wake() => _core.SetResult(true);
 
     void IValueTaskSource.GetResult(short token) => _core.GetResult(token);

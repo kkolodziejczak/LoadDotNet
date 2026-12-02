@@ -14,11 +14,24 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
     private long _reads;
     private long _failingRead = -1;
     private TimeSpan _perRead;
+    private Func<Exception> _failure = () => new ClockBrokeException();
+    private ManualResetEventSlim? _workersPaused;
 
     public override long TimestampFrequency => ticksPerSecond;
 
     /// <summary>A clock whose read after <paramref name="reads"/> successful ones fails, once; later reads work again.</summary>
     public static ManualTime FailingOnceAfter(int reads) => new() { _failingRead = reads + 1 };
+
+    /// <summary>Like <see cref="FailingOnceAfter"/>, failing with an <see cref="OperationCanceledException"/>.</summary>
+    public static ManualTime CancelingOnceAfter(int reads) =>
+        new() { _failingRead = reads + 1, _failure = () => new OperationCanceledException("clock canceled") };
+
+    /// <summary>
+    /// A ticking clock whose reads on LoadDotNet worker threads block until <paramref name="release"/> is set: a worker
+    /// can be held between taking an arrival and making its call.
+    /// </summary>
+    public static ManualTime TickingWithWorkersHeldUntil(ManualResetEventSlim release, TimeSpan perRead) =>
+        new() { _perRead = perRead, _workersPaused = release };
 
     /// <summary>
     /// A clock that moves on by <paramref name="perRead"/> each time it is read, so time passes while threads wait on
@@ -28,7 +41,9 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
 
     public override long GetTimestamp()
     {
-        if (Interlocked.Increment(ref _reads) == _failingRead) throw new ClockBrokeException();
+        if (Interlocked.Increment(ref _reads) == _failingRead) throw _failure();
+        if (_workersPaused is { } release && Thread.CurrentThread.Name?.StartsWith("LoadDotNet worker", StringComparison.Ordinal) == true)
+            release.Wait();
         if (_perRead > TimeSpan.Zero) Advance(_perRead);
         return Interlocked.Read(ref _now);
     }

@@ -111,11 +111,19 @@ public class OpenModelTests
     [Fact]
     public void The_default_queue_holds_at_least_one_arrival_per_worker()
     {
-        // 100/s is 1 arrival in 10 ms, fewer than the 3 workers, two of which are idle: none of the 10 arrivals drops.
-        var result = Run(new Calls(_time).Taking(TimeSpan.Zero), new LoadProfile(3, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(100) });
+        // 100/s is 1 arrival in 10 ms, fewer than the 3 workers, so the queue holds 3, plus 1 for the arrival released
+        // early. Every call made in the window lasts until the window ends: 3 run at once, 4 wait, and 3 of 10 drop.
+        var windowEnd = -1L;
+        var workload = new Workload.Sync(() =>
+        {
+            Interlocked.CompareExchange(ref windowEnd, _time.GetTimestamp() + 100_000_000, -1);
+            while (_time.GetTimestamp() < Interlocked.Read(ref windowEnd)) Thread.SpinWait(10);
+        });
 
-        Assert.Equal(10, result.Operations);
-        Assert.Equal(0, result.Dropped);
+        var result = Run(workload, new LoadProfile(3, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(100) });
+
+        Assert.Equal(7, result.Operations);
+        Assert.Equal(3, result.Dropped);
     }
 
     [Fact]
@@ -199,6 +207,22 @@ public class OpenModelTests
 
         Assert.Equal(1, result.AbandonedWorkers);
         Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref calls) > 1, TimeSpan.FromMilliseconds(500)), "The abandoned worker went on calling.");
+    }
+
+    [Fact]
+    public void A_worker_held_between_taking_an_arrival_and_calling_it_makes_no_call_once_the_phase_is_over()
+    {
+        using var release = new ManualResetEventSlim();
+        var time = ManualTime.TickingWithWorkersHeldUntil(release, TimeSpan.FromTicks(10));
+        var calls = 0;
+        var workload = new Workload.Sync(() => Interlocked.Increment(ref calls));
+        var profile = new LoadProfile(1, TimeSpan.FromMilliseconds(100)) { Rate = new ArrivalRate(1_000), DrainTimeout = TimeSpan.FromMilliseconds(10) };
+
+        var result = new LoadPhase(workload, profile, time).Run(TestContext.Current.CancellationToken);
+        release.Set();
+
+        Assert.Equal(1, result.AbandonedWorkers);
+        Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref calls) > 0, TimeSpan.FromMilliseconds(500)), "The worker made its call after the phase was over.");
     }
 
     [Fact]

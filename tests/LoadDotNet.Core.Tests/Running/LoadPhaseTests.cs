@@ -282,6 +282,35 @@ public class LoadPhaseTests
     }
 
     [Fact]
+    public void A_call_still_running_when_the_drain_timeout_ends_is_abandoned_even_if_it_returns_moments_later()
+    {
+        // The window is 50 ms with no drain; the one call takes 120 ms, so it returns 70 ms past the cut-off.
+        var calls = 0;
+        var workload = new Workload.Sync(() =>
+        {
+            if (Interlocked.Increment(ref calls) > 1) return;
+            var end = TimeProvider.System.GetTimestamp() + (TimeProvider.System.TimestampFrequency * 120 / 1_000);
+            while (TimeProvider.System.GetTimestamp() < end) Thread.SpinWait(10);
+        });
+        var profile = new LoadProfile(1, TimeSpan.FromMilliseconds(50)) { DrainTimeout = TimeSpan.Zero };
+
+        var result = new LoadPhase(workload, profile).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.AbandonedWorkers);
+        Assert.Equal(0, result.Operations);
+    }
+
+    [Fact]
+    public void A_cancellation_that_escapes_a_worker_outside_its_calls_is_thrown_from_run()
+    {
+        var clock = ManualTime.CancelingOnceAfter(reads: 3);
+
+        Assert.Throws<OperationCanceledException>(() =>
+            new LoadPhase(new Calls(clock).TakingAsync(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)) { DrainTimeout = TimeSpan.FromMilliseconds(100) }, clock)
+                .Run(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public void A_phase_runs_once()
     {
         var phase = new LoadPhase(new Calls(_time).Taking(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)), _time);

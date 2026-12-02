@@ -137,6 +137,15 @@ public class LoadThresholdTests
     }
 
     [Fact]
+    public void A_ratio_limit_just_below_one_is_not_rounded_up_to_one()
+    {
+        // One call in the window, and it fails: 100 % is above a limit of 0.9999999999999999.
+        var result = Run(new Calls(_time).Failing(every: 1, TimeSpan.FromSeconds(1)));
+
+        Assert.NotNull(new ErrorRatioLimit(0.9999999999999999).Check(result, 1));
+    }
+
+    [Fact]
     public void No_errors_pass_a_zero_error_limit() =>
         Assert.Null(new ErrorRatioLimit(0).Check(Run(new Calls(_time).Taking(HundredMicroseconds)), 1));
 

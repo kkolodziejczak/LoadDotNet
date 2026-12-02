@@ -1,6 +1,6 @@
 # LoadDotNet
 
-LoadDotNet plugs a load-testing engine into [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet). Put `[LoadTest]` on a `[Benchmark]` method, class, or assembly, and BenchmarkDotNet runs it under concurrent load alongside your normal benchmarks. Throughput, latency percentiles, errors, and dropped arrivals show up in the same summary table and in every exporter (CSV, HTML, JSON, Markdown).
+LoadDotNet plugs a load-testing engine into [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet). Put `[LoadTest]` on a `[Benchmark]` method, class, or assembly, and BenchmarkDotNet runs it under concurrent load alongside your normal benchmarks. Throughput, latency percentiles, errors, and dropped arrivals show up in the same summary table and in BenchmarkDotNet's exporters (CSV, HTML, Markdown, and the full JSON export; the brief JSON export leaves metrics out).
 
 ```csharp
 using BenchmarkDotNet.Attributes;

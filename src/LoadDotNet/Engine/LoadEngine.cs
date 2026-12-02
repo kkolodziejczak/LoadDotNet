@@ -23,7 +23,7 @@ namespace LoadDotNet.Engine;
 internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRan) : IEngine
 {
     private static readonly RunResults NoResults = new([], OutlierMode.DontRemove, GcStats.Empty, ThreadingStats.Empty, exceptionFrequency: 0);
-    private bool _workersAbandoned;
+    private bool _workersMayBeInCalls;
 
     public IHost Host => parameters.Host;
 
@@ -68,9 +68,9 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     public void Dispose()
     {
         if (!globalSetupRan) return;
-        if (_workersAbandoned)
+        if (_workersMayBeInCalls)
         {
-            Host.WriteLine("// LoadDotNet: [GlobalCleanup] skipped, a worker is still inside a call.");
+            Host.WriteLine("// LoadDotNet: [GlobalCleanup] skipped, a worker may still be inside a call.");
             return;
         }
         try
@@ -106,14 +106,27 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     private bool Warmup(Workload workload, LoadTestSettings settings)
     {
         if (settings.WarmupProfile() is not { } warmup) return true;
-        var result = new LoadPhase(workload, warmup).Run();
+        var result = Run(new LoadPhase(workload, warmup));
         return !Abandoned(result, "warmup", settings);
+    }
+
+    /// <summary>
+    /// Runs a phase. A phase that throws, or ends with abandoned workers, may leave calls running: from then on
+    /// [GlobalCleanup] must not run, or it would race them.
+    /// </summary>
+    private LoadPhaseResult Run(LoadPhase phase)
+    {
+        var leftCallsBefore = _workersMayBeInCalls;
+        _workersMayBeInCalls = true;
+        var result = phase.Run();
+        _workersMayBeInCalls = leftCallsBefore || result.AbandonedWorkers > 0;
+        return result;
     }
 
     private RunResults MeasuredPhase(Workload workload, LoadTestSettings settings)
     {
         var window = new MeasuredWindow(Host);
-        var result = new LoadPhase(workload, settings.MeasuredProfile(), observer: window).Run();
+        var result = Run(new LoadPhase(workload, settings.MeasuredProfile(), observer: window));
         if (Abandoned(result, "measured phase", settings)) return NoResults;
         if (result.Operations == result.Errors) return NoSuccess(result);
 
@@ -135,7 +148,6 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     private bool Abandoned(LoadPhaseResult result, string phase, LoadTestSettings settings)
     {
         if (result.AbandonedWorkers == 0) return false;
-        _workersAbandoned = true;
         var (workers, their) = result.AbandonedWorkers == 1 ? ("1 worker was", "its") : ($"{result.AbandonedWorkers:N0} workers were", "their");
         var stuck = $"{workers} still inside a call when the {phase}'s drain timeout ran out";
         if (settings.AllowAbandonedWorkers)

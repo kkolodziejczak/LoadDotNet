@@ -18,7 +18,6 @@ internal static class Clock
     public static async Task Delay(long timestamp, TimeProvider time, CancellationToken cancellationToken)
     {
         var remaining = timestamp - time.GetTimestamp();
-        // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
         if (remaining <= 0) return;
         // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
         await Task.Delay(TimeSpan.FromSeconds((double)remaining / time.TimestampFrequency), time, cancellationToken)

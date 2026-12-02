@@ -48,7 +48,6 @@ internal sealed class ArrivalQueue(int capacity)
     public void Park(Waiter waiter)
     {
         _idle.Enqueue(waiter);
-        // Stryker disable once all : guards an interleaving of the pacer and a parking worker that no test can schedule reliably.
         if (!_due.IsEmpty || _completed) waiter.TrySignal();
     }
 
@@ -57,7 +56,6 @@ internal sealed class ArrivalQueue(int capacity)
     {
         while (_idle.TryDequeue(out var waiter))
         {
-            // Stryker disable once all : guards an interleaving of the pacer and a parking worker that no test can schedule reliably.
             if (waiter.TrySignal()) return;
         }
     }

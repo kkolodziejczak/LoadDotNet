@@ -84,7 +84,8 @@ jobs:
         run: dotnet tool restore
 
       # Pushes to master mutate all of the core. Pull requests mutate only the core files they change, listed with
-      # plain git: Stryker's own --since reads history through libgit2, which cannot read this SHA-256 repository.
+      # plain git, which reads this SHA-256 repository (Stryker's own --since goes through libgit2). The diff runs
+      # from the base commit the pull request's merge was made on, so a base that moved on since changes nothing.
       - name: Stryker
         working-directory: tests/LoadDotNet.Core.Tests
         shell: bash
@@ -93,8 +94,10 @@ jobs:
             dotnet stryker
             exit
           fi
-          git fetch --quiet --depth=1 origin "${{ github.base_ref }}"
-          mapfile -t changed < <(git diff --name-only --diff-filter=d FETCH_HEAD HEAD -- ':(glob)../../src/LoadDotNet.Core/**/*.cs')
+          base="${{ github.event.pull_request.base.sha }}"
+          git fetch --quiet --depth=1 origin "$base"
+          git diff -z --name-only --diff-filter=d "$base" HEAD -- ':(glob)../../src/LoadDotNet.Core/**/*.cs' > "$RUNNER_TEMP/changed"
+          mapfile -d '' -t changed < "$RUNNER_TEMP/changed"
           if [ ${#changed[@]} -eq 0 ]; then
             echo "No core source file changed: nothing to mutate."
             exit

@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Running.Arrivals;
 using LoadDotNet.Core.Workloads;
@@ -62,32 +61,40 @@ public sealed class LoadPhase
         gate.WaitForAll();
         _observer.WindowOpening();
         gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time.TimestampFrequency));
-        if (!WaitFor(workers, _profile.Duration + _profile.DrainTimeout)) CloseAdmission(over, workers);
+        var abandoned = WaitFor([.. workers.Select(worker => worker.Task)], _profile.Duration + _profile.DrainTimeout) ? [] : CloseAdmission(over, workers);
         _observer.WindowClosed();
         // The pacer ends with the window; it completes its task a moment after it wakes the workers for the last time.
         WaitFor([pacing], _profile.DrainTimeout);
-        RethrowFailure([.. workers, pacing]);
+        RethrowFailure([.. workers.Select(worker => worker.Task), pacing]);
 
         var elapsed = _time.GetElapsedTime(gate.Window.Start);
-        var finished = _recorders.Where((_, index) => workers[index].IsCompletedSuccessfully).ToArray();
-        return LoadPhaseResult.Merge(finished, _profile.Workers - finished.Length, _arrivals.Offered, _arrivals.Dropped, _profile, elapsed);
+        var finished = workers.Where(worker => !abandoned.Contains(worker)).Select(worker => worker.Recorder).ToArray();
+        // Dropped before offered: the pacer counts an offer before its drop, so this order never sees a drop without its offer.
+        var dropped = _arrivals.Dropped;
+        return LoadPhaseResult.Merge(finished, abandoned.Count, _arrivals.Offered, dropped, _profile, elapsed);
     }
 
     /// <summary>
-    /// The drain timeout ran out: no worker may start another call, queued or not. Workers between calls leave within
-    /// <see cref="LeaveWithin"/>; those still inside a call are abandoned, and stop when their call returns.
+    /// The drain timeout ran out: from now on no worker starts a call, queued or not. The workers inside a call at this
+    /// moment are abandoned, however soon their call returns: the cut-off is the drain timeout. The others are between
+    /// calls and leave within <see cref="LeaveWithin"/>; one that does not is abandoned too.
     /// </summary>
-    private static void CloseAdmission(CancellationTokenSource over, Task[] workers)
+    private static HashSet<Worker> CloseAdmission(CancellationTokenSource over, Worker[] workers)
     {
         over.Cancel();
-        // Stryker disable once all : gives workers between calls time to leave; how long they take depends on the machine, not the code.
-        WaitFor(workers, LeaveWithin);
+        Interlocked.MemoryBarrier(); // pairs with the barrier in Worker.TryEnter: either it sees the cancellation, or we see it in its call
+        var abandoned = workers.Where(worker => worker.InCall).ToHashSet();
+        var leaving = workers.Where(worker => !abandoned.Contains(worker)).ToArray();
+        // Stryker disable once Statement : how fast a worker between calls leaves depends on the machine, not the code.
+        WaitFor([.. leaving.Select(worker => worker.Task)], LeaveWithin);
+        abandoned.UnionWith(leaving.Where(worker => !worker.Task.IsCompleted));
+        return abandoned;
     }
 
     /// <summary>Starts one worker per recorder. If one fails to start, those already started are sent home.</summary>
-    private Task[] StartWorkers(StartGate gate, CancellationToken cancellationToken)
+    private Worker[] StartWorkers(StartGate gate, CancellationToken cancellationToken)
     {
-        var workers = new List<Task>(_recorders.Length);
+        var workers = new List<Worker>(_recorders.Length);
         try
         {
             foreach (var recorder in _recorders) workers.Add(StartWorker(workers.Count, recorder, gate, cancellationToken));
@@ -97,46 +104,50 @@ public sealed class LoadPhase
         catch
         {
             gate.Abort();
-            Task.WaitAll([.. workers], CancellationToken.None);
+            Task.WaitAll([.. workers.Select(worker => worker.Task)], CancellationToken.None);
             throw;
         }
         // Stryker restore Statement,Block
     }
 
-    private Task StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
+    private Worker StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
     {
         var worker = new Worker(recorder, _arrivals.CursorFor(index));
-        return _workload.Match(
+        worker.Task = _workload.Match(
             sync => DedicatedThread.Start($"LoadDotNet worker {index}", ThreadPriority.Normal, () => CallInTurn(sync.Call, worker, gate, cancellationToken)),
             async => Task.Run(() => CallInTurnAsync(async.Call, worker, gate, cancellationToken), CancellationToken.None));
+        return worker;
     }
 
     private void CallInTurn(Action call, Worker worker, StartGate gate, CancellationToken cancellationToken)
     {
-        // Stryker disable once all : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
+        // Stryker disable once Statement : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
         if (!gate.Pass()) return;
         var window = gate.Window;
-        while (true)
+        while (Step(call, worker, window, cancellationToken))
         {
-            switch (worker.Cursor.Next(window, cancellationToken))
-            {
-                case Arrival.Due:
-                    var failed = Failed(call);
-                    Record(worker, window, failed);
-                    break;
-                case Arrival.NotYet:
-                    // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
-                    worker.Cursor.Wait(window, cancellationToken);
-                    break;
-                default:
-                    return;
-            }
+        }
+    }
+
+    /// <summary>One step of a sync worker: a due call, or a wait for the next one. False when the worker is done.</summary>
+    private bool Step(Action call, Worker worker, Window window, CancellationToken cancellationToken)
+    {
+        switch (worker.Cursor.Next(window, cancellationToken))
+        {
+            case Arrival.Due:
+                return MakeCall(call, worker, window, cancellationToken);
+            case Arrival.NotYet:
+                // Stryker disable once all : only changes how long a wait spins or sleeps, not what it waits for; tests cannot see CPU use.
+                worker.Cursor.Wait(window, cancellationToken);
+                return true;
+            default:
+                return false;
         }
     }
 
     private async Task CallInTurnAsync(Func<ValueTask> call, Worker worker, StartGate gate, CancellationToken cancellationToken)
     {
-        // Stryker disable once all : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
+        // Stryker disable once Statement : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
         if (!await gate.PassAsync()) return;
         var window = gate.Window;
         while (true)
@@ -149,6 +160,7 @@ public sealed class LoadPhase
                 await worker.Cursor.WaitAsync(window, cancellationToken);
                 continue;
             }
+            if (!worker.TryEnter(cancellationToken)) return;
             var failed = false;
             try
             {
@@ -160,8 +172,19 @@ public sealed class LoadPhase
             {
                 failed = true;
             }
+            worker.Leave();
             Record(worker, window, failed);
         }
+    }
+
+    /// <summary>Makes one due call and records it; false when admission had closed, so no call was made.</summary>
+    private bool MakeCall(Action call, Worker worker, Window window, CancellationToken cancellationToken)
+    {
+        if (!worker.TryEnter(cancellationToken)) return false;
+        var failed = Failed(call);
+        worker.Leave();
+        Record(worker, window, failed);
+        return true;
     }
 
     private static bool Failed(Action call)
@@ -198,20 +221,48 @@ public sealed class LoadPhase
         }
         catch (AggregateException)
         {
-            // Stryker disable once all : either answer leads to the same rethrow; only the order of two waits changes.
-            return true; // every task ended, and one failed
+            return true; // every task ended, and one failed or was canceled
         }
     }
 
-    /// <summary>A failure of a worker or the pacer itself (not of a call) is thrown here, never lost.</summary>
-    private static void RethrowFailure(Task[] tasks)
-    {
-        if (tasks.FirstOrDefault(task => task.IsFaulted)?.Exception is { } failure)
-            ExceptionDispatchInfo.Throw(failure.InnerExceptions[0]);
-    }
+    /// <summary>
+    /// A failure of a worker or the pacer itself (not of a call) is thrown here, never lost: a fault, or a cancellation
+    /// that escaped the worker's own code. Awaiting the task throws the original exception.
+    /// </summary>
+    private static void RethrowFailure(Task[] tasks) =>
+        tasks.FirstOrDefault(task => task.IsFaulted || task.IsCanceled)?.GetAwaiter().GetResult();
 
-    /// <summary>What one worker owns: where its calls come from and what it saw.</summary>
-    private sealed record Worker(WorkerRecorder Recorder, ArrivalCursor Cursor);
+    /// <summary>
+    /// What one worker owns: where its calls come from, what it saw, and whether it is inside a call right now, which
+    /// decides whether it is abandoned when the drain timeout runs out.
+    /// </summary>
+    private sealed class Worker(WorkerRecorder recorder, ArrivalCursor cursor)
+    {
+        private int _inCall;
+
+        public WorkerRecorder Recorder => recorder;
+
+        public ArrivalCursor Cursor => cursor;
+
+        public Task Task { get; set; } = Task.CompletedTask;
+
+        public bool InCall => Volatile.Read(ref _inCall) == 1;
+
+        /// <summary>
+        /// Marks the worker inside a call, unless admission has closed; then it starts nothing more. The full barrier
+        /// pairs with the one in <see cref="CloseAdmission"/>: the closer either sees this worker in its call, or this
+        /// worker sees the cancellation.
+        /// </summary>
+        public bool TryEnter(CancellationToken cancellationToken)
+        {
+            Interlocked.Exchange(ref _inCall, 1);
+            if (!cancellationToken.IsCancellationRequested) return true;
+            Volatile.Write(ref _inCall, 0);
+            return false;
+        }
+
+        public void Leave() => Volatile.Write(ref _inCall, 0);
+    }
 
     private sealed class NoObserver : ILoadPhaseObserver
     {
