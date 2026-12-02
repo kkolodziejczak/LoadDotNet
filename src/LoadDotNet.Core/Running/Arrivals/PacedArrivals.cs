@@ -16,8 +16,8 @@ internal sealed class PacedArrivals : ArrivalModel
     private readonly ArrivalQueue _queue;
     private readonly double _windowSeconds;
     private readonly long _lead;
+    // Written by the pacer thread alone; read once its task has ended.
     private long _offered;
-    private long _dropped;
 
     public PacedArrivals(LoadProfile profile, ArrivalRate rate, TimeProvider time)
     {
@@ -32,15 +32,13 @@ internal sealed class PacedArrivals : ArrivalModel
 
     public override int Pacers => 1;
 
-    public override long? Offered => Interlocked.Read(ref _offered);
-
-    public override long? Dropped => Interlocked.Read(ref _dropped);
+    public override long? Offered => _offered;
 
     public override ArrivalCursor CursorFor(int worker) => new Cursor(_queue, _time);
 
-    public override Task Start(StartGate gate, CancellationToken cancellationToken) =>
+    public override Task Start(StartGate gate, CancellationToken over, CancellationToken cancellationToken) =>
         // Stryker disable once String : the thread name is for profilers; no behaviour depends on it.
-        DedicatedThread.Start("LoadDotNet pacer", ThreadPriority.AboveNormal, () => Pace(gate, cancellationToken));
+        DedicatedThread.Start("LoadDotNet pacer", ThreadPriority.AboveNormal, () => Pace(gate, over, cancellationToken));
 
     private static int ArrivalsIn(TimeSpan span, ArrivalRate rate) => (int)Math.Ceiling(span.TotalSeconds * rate.PerSecond);
 
@@ -49,17 +47,16 @@ internal sealed class PacedArrivals : ArrivalModel
     /// it. Cancellation ends it within one short sleep, and nothing is offered after it. Completes the queue however it
     /// ends, so no worker waits forever.
     /// </summary>
-    private void Pace(StartGate gate, CancellationToken cancellationToken)
+    private void Pace(StartGate gate, CancellationToken over, CancellationToken cancellationToken)
     {
         try
         {
-            // Stryker disable once all : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
+            // Stryker disable once Statement : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
             if (!gate.Pass()) return;
             var window = gate.Window;
             using var waiter = new PreciseWaiter(_time);
-            var next = Offer(window, waiter, cancellationToken);
+            var next = Offer(window, waiter, over);
             if (!cancellationToken.IsCancellationRequested) CountUnoffered(next, window);
-            waiter.WaitUntil(window.End, cancellationToken);
         }
         finally
         {
@@ -68,33 +65,50 @@ internal sealed class PacedArrivals : ArrivalModel
     }
 
     /// <summary>
-    /// Offers each arrival when it falls due, until the schedule leaves the window, the window is over, or the phase
-    /// is cancelled. Returns the first arrival not offered.
+    /// Offers each arrival when it falls due, then waits for the window's end. Stops early when the phase or the window
+    /// is over. Returns the first arrival not offered.
     /// </summary>
-    private long Offer(Window window, PreciseWaiter waiter, CancellationToken cancellationToken)
+    private long Offer(Window window, PreciseWaiter waiter, CancellationToken over)
     {
         long arrival = 0;
-        for (; DueInWindow(arrival, window, out var due) && waiter.WaitUntil(due - _lead, cancellationToken); arrival++)
+        for (; DueInWindow(arrival, window, out var due) && waiter.WaitUntil(due - _lead, over); arrival++)
         {
             // A pacer that fell behind (a rate this machine cannot offer) must not go on offering after the window.
             if (_time.GetTimestamp() >= window.End) break;
-            Interlocked.Increment(ref _offered);
-            if (!_queue.TryWrite(due)) Interlocked.Increment(ref _dropped);
+            _offered++;
+            _queue.TryWrite(due); // refused when the queue is full: offered, never called, so dropped
         }
+        waiter.WaitUntil(window.End, over);
         return arrival;
     }
 
     /// <summary>
     /// Arrivals due in the window that the pacer did not get to before it ended: the target rate was not offered, so
-    /// they count as offered and dropped, like arrivals that found the queue full.
+    /// they count as offered, and so as dropped, like arrivals that found the queue full. Found by bisection, since a hopeless
+    /// rate misses hundreds of millions.
     /// </summary>
-    private void CountUnoffered(long arrival, Window window)
+    private void CountUnoffered(long firstMissed, Window window)
     {
-        for (; DueInWindow(arrival, window, out _); arrival++)
+        _offered += FirstOutside(window, firstMissed) - firstMissed;
+    }
+
+    /// <summary>The first arrival, from <paramref name="from"/> on, that is not due inside the window.</summary>
+    private long FirstOutside(Window window, long from)
+    {
+        long inside = from - 1, outside = from, step = 1;
+        while (DueInWindow(outside, window, out _))
         {
-            Interlocked.Increment(ref _dropped);
-            Interlocked.Increment(ref _offered);
+            inside = outside;
+            outside += step;
+            step *= 2;
         }
+        while (outside - inside > 1)
+        {
+            var middle = inside + ((outside - inside) / 2);
+            if (DueInWindow(middle, window, out _)) inside = middle;
+            else outside = middle;
+        }
+        return outside;
     }
 
     /// <summary>

@@ -20,9 +20,6 @@ Work agreed but not scheduled yet. Items planned for a slice say which one.
   (raised by the Codex and Neon reviews).
 - **Slice 4:** the summary shows an OutlierMode column for load jobs (`DontRemove`). Decide with the batches above,
   which are the first thing outlier removal could touch.
-- **Decide:** open model with a large `MaxQueue` and a slow service. Arrivals still queued when the window ends are
-  worked off during the drain; if that takes longer than `DrainTimeoutSeconds`, the busy workers count as abandoned
-  and the message says they were stuck in a call. Options: count the leftover arrivals as dropped, or say so.
 - **Check:** the open model's idle-waiter queue can hold stale entries: a worker that wakes itself leaves its entry
   behind, and a rare interleaving adds two entries per arrival (Codex forced 10,000 entries for 10,000 arrivals). It
   never loses a wake-up; the cost is memory inside the window. A fix must keep the no-lost-wake-up guarantee.

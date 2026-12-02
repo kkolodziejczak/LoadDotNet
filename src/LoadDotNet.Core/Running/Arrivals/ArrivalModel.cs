@@ -9,11 +9,8 @@ internal abstract class ArrivalModel
     /// <summary>Threads besides the workers that must be ready before the window opens.</summary>
     public abstract int Pacers { get; }
 
-    /// <summary>Arrivals the model offered, taken or dropped; null when calls do not arrive on a schedule.</summary>
+    /// <summary>Arrivals the model offered, called or dropped; null when calls do not arrive on a schedule.</summary>
     public abstract long? Offered { get; }
-
-    /// <summary>Arrivals the model offered but no worker could take; null when the model never drops any.</summary>
-    public abstract long? Dropped { get; }
 
     /// <summary>Picks the model a profile asks for.</summary>
     public static ArrivalModel For(LoadProfile profile, TimeProvider time) =>
@@ -22,6 +19,12 @@ internal abstract class ArrivalModel
     /// <summary>The cursor of worker <paramref name="worker"/>; called once per worker, before the run.</summary>
     public abstract ArrivalCursor CursorFor(int worker);
 
-    /// <summary>Starts whatever runs beside the workers. It passes the gate like a worker and ends with the window.</summary>
-    public abstract Task Start(StartGate gate, CancellationToken cancellationToken);
+    /// <summary>
+    /// Starts whatever runs beside the workers. It passes the gate like a worker and ends with the window, or early
+    /// when <paramref name="over"/> says the phase is over. Its counts are final once the task ends.
+    /// </summary>
+    /// <param name="gate">Opens the window.</param>
+    /// <param name="over">The phase is over: drained, or cancelled.</param>
+    /// <param name="cancellationToken">The caller cancelled the phase: what was not offered was not missed.</param>
+    public abstract Task Start(StartGate gate, CancellationToken over, CancellationToken cancellationToken);
 }

@@ -23,9 +23,8 @@ jobs:
         run: |
           git init --quiet --object-format=sha256 .
           git remote add origin "https://github.com/${{ github.repository }}.git"
-          git fetch --quiet --depth=1 origin "${{ github.ref }}"
+          git fetch --quiet --depth=2 origin "${{ github.sha }}"
           git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -72,9 +71,8 @@ jobs:
         run: |
           git init --quiet --object-format=sha256 .
           git remote add origin "https://github.com/${{ github.repository }}.git"
-          git fetch --quiet --depth=1 origin "${{ github.ref }}"
+          git fetch --quiet --depth=2 origin "${{ github.sha }}"
           git checkout --quiet --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -84,8 +82,8 @@ jobs:
         run: dotnet tool restore
 
       # Pushes to master mutate all of the core. Pull requests mutate only the core files they change, listed with
-      # plain git, which reads this SHA-256 repository (Stryker's own --since goes through libgit2). The diff runs
-      # from the base commit the pull request's merge was made on, so a base that moved on since changes nothing.
+      # plain git, which reads this SHA-256 repository (Stryker's own --since goes through libgit2). The commit under
+      # test is the pull request's merge commit, so its first parent is the base it was merged onto.
       - name: Stryker
         working-directory: tests/LoadDotNet.Core.Tests
         shell: bash
@@ -94,9 +92,7 @@ jobs:
             dotnet stryker
             exit
           fi
-          base="${{ github.event.pull_request.base.sha }}"
-          git fetch --quiet --depth=1 origin "$base"
-          git diff -z --name-only --diff-filter=d "$base" HEAD -- ':(glob)../../src/LoadDotNet.Core/**/*.cs' > "$RUNNER_TEMP/changed"
+          git diff -z --name-only --diff-filter=d HEAD^1 HEAD -- ':(glob)../../src/LoadDotNet.Core/**/*.cs' > "$RUNNER_TEMP/changed"
           mapfile -d '' -t changed < "$RUNNER_TEMP/changed"
           if [ ${#changed[@]} -eq 0 ]; then
             echo "No core source file changed: nothing to mutate."

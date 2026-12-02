@@ -40,8 +40,8 @@ public sealed class LoadPhaseResult
     public long? Offered { get; }
 
     /// <summary>
-    /// Open model: calls that were due while every worker was busy and the queue was full, so they never ran. Null for
-    /// the closed model, which never drops a call.
+    /// Open model: calls that were offered and never made: the queue was full, the pacer could not keep up, or the phase
+    /// was over first. Null for the closed model, which never drops a call.
     /// </summary>
     public long? Dropped { get; }
 

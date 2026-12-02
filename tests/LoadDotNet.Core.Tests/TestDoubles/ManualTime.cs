@@ -10,7 +10,8 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
 {
     private readonly Lock _timersLock = new();
     private readonly List<ManualTimer> _timers = [];
-    private long _now = 1_000_000_000_000;
+    private const long Origin = 1_000_000_000_000;
+    private long _now = Origin;
     private long _reads;
     private long _failingRead = -1;
     private TimeSpan _perRead;
@@ -34,8 +35,20 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
         new() { _perRead = perRead, _onRead = _ => { if (isHeld()) release.Wait(); } };
 
     /// <summary>A clock that moves on only when the thread of that name reads it, so no other thread can race it on.</summary>
-    public static ManualTime MovedBy(string threadName, TimeSpan perRead) =>
-        new() { _onRead = time => { if (Thread.CurrentThread.Name == threadName) time.Advance(perRead); } };
+    /// <param name="threadName">The thread whose reads move the clock.</param>
+    /// <param name="perRead">How far each of them moves it.</param>
+    /// <param name="mayPass">Holds that thread, for at most 10 s of real time, while this is false for the time since the clock was made.</param>
+    public static ManualTime MovedBy(string threadName, TimeSpan perRead, Func<TimeSpan, bool>? mayPass = null) => new()
+    {
+        _onRead = time =>
+        {
+            if (Thread.CurrentThread.Name != threadName) return;
+            if (mayPass is not null) SpinWait.SpinUntil(() => mayPass(time.SinceMade), TimeSpan.FromSeconds(10));
+            time.Advance(perRead);
+        },
+    };
+
+    private TimeSpan SinceMade => TimeSpan.FromSeconds((double)(Interlocked.Read(ref _now) - Origin) / ticksPerSecond);
 
     /// <summary>
     /// A clock that moves on by <paramref name="perRead"/> each time it is read, so time passes while threads wait on

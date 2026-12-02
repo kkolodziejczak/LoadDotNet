@@ -10,12 +10,10 @@ internal sealed class BackToBackArrivals(LoadProfile profile, TimeProvider time)
 
     public override long? Offered => null;
 
-    public override long? Dropped => null;
-
     public override ArrivalCursor CursorFor(int worker) =>
         new Cursor(time, Clock.Ticks(profile.RampUp * worker / profile.Workers, time));
 
-    public override Task Start(StartGate gate, CancellationToken cancellationToken) => Task.CompletedTask;
+    public override Task Start(StartGate gate, CancellationToken over, CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <param name="time">The clock calls are timed with.</param>
     /// <param name="turn">When this worker starts, in clock ticks from the start of the window.</param>

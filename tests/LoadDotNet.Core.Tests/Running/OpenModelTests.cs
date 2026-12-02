@@ -55,14 +55,7 @@ public class OpenModelTests
     {
         // The only worker takes the first arrival and stays in it until the window ends. The queue holds 5, plus 1
         // for the arrival released early: 6 more run afterwards, and the remaining 993 are dropped.
-        var windowEnd = -1L;
-        var workload = new Workload.Sync(() =>
-        {
-            if (Interlocked.CompareExchange(ref windowEnd, _time.GetTimestamp() + 1_000_000_000, -1) != -1) return;
-            while (_time.GetTimestamp() < windowEnd) Thread.SpinWait(10);
-        });
-
-        var result = Run(workload, new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) { MaxQueue = 5 } });
+        var result = RunWithWorkersStuck(1, TimeSpan.FromSeconds(1), new ArrivalRate(1_000) { MaxQueue = 5 });
 
         Assert.Equal(7, result.Operations);
         Assert.Equal(993, result.Dropped);
@@ -82,6 +75,56 @@ public class OpenModelTests
         Assert.Equal(1_000, result.Offered);
         Assert.Equal(1_000, result.Operations + result.Dropped);
         Assert.True(result.Elapsed < TimeSpan.FromSeconds(0.3), $"The phase ran {result.Elapsed}.");
+    }
+
+    [Fact]
+    public void Arrivals_still_queued_when_the_drain_timeout_runs_out_count_as_dropped()
+    {
+        // One worker, 20 ms of real time per call, 100 arrivals in 0.1 s of it and no drain: most are never called.
+        var workload = new Workload.Sync(() =>
+        {
+            var end = TimeProvider.System.GetTimestamp() + (TimeProvider.System.TimestampFrequency / 50);
+            while (TimeProvider.System.GetTimestamp() < end) Thread.SpinWait(10);
+        });
+        var profile = new LoadProfile(1, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(1_000) { MaxQueue = 1_000 }, DrainTimeout = TimeSpan.Zero };
+
+        var result = new LoadPhase(workload, profile).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(100, result.Offered);
+        // The worker is in its sixth call or so when the drain ends; everything it never got to is dropped.
+        Assert.Equal(1, result.AbandonedWorkers);
+        Assert.InRange(result.Dropped!.Value, 50, 99);
+    }
+
+    [Fact]
+    public void Arrivals_the_pacer_never_got_to_count_as_dropped_even_when_the_drain_timeout_stops_it()
+    {
+        // The clock stands still after the first call, so the pacer never reaches the second arrival; the real drain
+        // timeout ends the phase.
+        var called = 0;
+        var time = ManualTime.MovedBy("LoadDotNet pacer", TimeSpan.FromMicroseconds(1), _ => Volatile.Read(ref called) == 0);
+        var workload = new Workload.Sync(() => Interlocked.Increment(ref called));
+        var profile = new LoadProfile(1, TimeSpan.FromMilliseconds(50)) { Rate = new ArrivalRate(1_000), DrainTimeout = TimeSpan.Zero };
+
+        var result = new LoadPhase(workload, profile, time).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(50, result.Offered);
+        Assert.Equal(50, result.Operations + result.Dropped);
+        Assert.True(result.Dropped > 0);
+    }
+
+    [Fact]
+    public void A_hopeless_rate_counts_hundreds_of_millions_of_missed_arrivals_at_once()
+    {
+        var started = TimeProvider.System.GetTimestamp();
+        var time = ManualTime.MovedBy("LoadDotNet pacer", TimeSpan.FromSeconds(100));
+        var profile = new LoadProfile(1, TimeSpan.FromSeconds(60)) { Rate = new ArrivalRate(ArrivalRate.MaxPerSecond) };
+
+        var result = new LoadPhase(new Calls(time).Taking(TimeSpan.Zero), profile, time).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(600_000_000, result.Offered);
+        Assert.Equal(600_000_000, result.Operations + result.Dropped);
+        Assert.True(TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(2), "Counting the missed arrivals took seconds.");
     }
 
     [Fact]
@@ -117,7 +160,7 @@ public class OpenModelTests
     public void The_default_queue_holds_10_ms_of_arrivals_plus_those_released_early()
     {
         // 50,000/s for 0.1 s and one worker stuck in its first call: the queue holds 500 (10 ms) + 5 (100 µs early).
-        var result = Run(StuckUntilTheWindowEnds(TimeSpan.FromSeconds(0.1)), new LoadProfile(1, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(50_000) });
+        var result = RunWithWorkersStuck(1, TimeSpan.FromSeconds(0.1), new ArrivalRate(50_000));
 
         Assert.Equal(1 + 500 + 5, result.Operations);
         Assert.Equal(5_000 - 506, result.Dropped);
@@ -128,14 +171,7 @@ public class OpenModelTests
     {
         // 100/s is 1 arrival in 10 ms, fewer than the 3 workers, so the queue holds 3, plus 1 for the arrival released
         // early. Every call made in the window lasts until the window ends: 3 run at once, 4 wait, and 3 of 10 drop.
-        var windowEnd = -1L;
-        var workload = new Workload.Sync(() =>
-        {
-            Interlocked.CompareExchange(ref windowEnd, _time.GetTimestamp() + 100_000_000, -1);
-            while (_time.GetTimestamp() < Interlocked.Read(ref windowEnd)) Thread.SpinWait(10);
-        });
-
-        var result = Run(workload, new LoadProfile(3, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(100) });
+        var result = RunWithWorkersStuck(3, TimeSpan.FromSeconds(0.1), new ArrivalRate(100));
 
         Assert.Equal(7, result.Operations);
         Assert.Equal(3, result.Dropped);
@@ -155,17 +191,20 @@ public class OpenModelTests
     [Fact]
     public void Cancellation_stops_the_pacer_and_the_workers()
     {
+        // The pacer is held 0.2 s into its second until the worker, in its 50th call, cancels the phase.
         using var cancellation = new CancellationTokenSource();
+        var time = ManualTime.MovedBy("LoadDotNet pacer", TimeSpan.FromMicroseconds(1),
+            passed => passed < TimeSpan.FromSeconds(0.2) || cancellation.IsCancellationRequested);
         var calls = 0;
         var workload = new Workload.Sync(() =>
         {
             if (++calls == 50) cancellation.Cancel();
         });
 
-        var result = Run(workload, new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) }, cancellation.Token);
+        var result = new LoadPhase(workload, new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = RoomForAll }, time).Run(cancellation.Token);
 
         Assert.InRange(result.Operations, 50, 51);
-        Assert.Equal(0, result.Dropped); // a pacer that went on would fill the queue nobody reads and drop the rest
+        Assert.InRange(result.Offered!.Value, 50, 250); // a pacer that went on would offer all 1,000
     }
 
     [Fact]
@@ -231,16 +270,18 @@ public class OpenModelTests
     public void A_worker_held_between_taking_an_arrival_and_calling_it_makes_no_call_once_the_phase_is_over()
     {
         using var release = new ManualResetEventSlim();
+        using var held = new ManualResetEventSlim();
         var time = ManualTime.TickingWithReadsHeld(
-            () => Thread.CurrentThread.Name?.StartsWith("LoadDotNet worker", StringComparison.Ordinal) == true, release, TimeSpan.FromTicks(10));
+            () => Thread.CurrentThread.Name?.StartsWith("LoadDotNet worker", StringComparison.Ordinal) == true && Signalled(held), release, TimeSpan.FromTicks(10));
         var calls = 0;
         var workload = new Workload.Sync(() => Interlocked.Increment(ref calls));
         var profile = new LoadProfile(1, TimeSpan.FromMilliseconds(100)) { Rate = new ArrivalRate(1_000), DrainTimeout = TimeSpan.FromMilliseconds(10) };
 
         var result = new LoadPhase(workload, profile, time).Run(TestContext.Current.CancellationToken);
+        Assert.True(held.IsSet, "The worker was never held.");
         release.Set();
 
-        Assert.Equal(1, result.AbandonedWorkers);
+        Assert.Equal(0, result.Operations);
         Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref calls) > 0, TimeSpan.FromMilliseconds(500)), "The worker made its call after the phase was over.");
     }
 
@@ -249,7 +290,8 @@ public class OpenModelTests
     {
         // Async workers run on pool threads; the phase runs on a thread of its own, so only workers are held.
         using var release = new ManualResetEventSlim();
-        var time = ManualTime.TickingWithReadsHeld(() => Thread.CurrentThread.IsThreadPoolThread, release, TimeSpan.FromTicks(10));
+        using var held = new ManualResetEventSlim();
+        var time = ManualTime.TickingWithReadsHeld(() => Thread.CurrentThread.IsThreadPoolThread && Signalled(held), release, TimeSpan.FromTicks(10));
         var calls = 0;
         var workload = new Workload.Async(() =>
         {
@@ -263,16 +305,17 @@ public class OpenModelTests
 
         runner.Start();
         runner.Join();
+        Assert.True(held.IsSet, "The worker was never held.");
         release.Set();
 
-        Assert.Equal(1, result!.AbandonedWorkers);
+        Assert.Equal(0, result!.Operations);
         Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref calls) > 0, TimeSpan.FromMilliseconds(500)), "The worker made its call after the phase was over.");
     }
 
     [Fact]
-    public void Arrivals_are_released_before_they_are_due_so_the_last_one_still_makes_the_window()
+    public void An_arrival_is_not_released_after_its_due_time_so_the_last_one_still_makes_the_window()
     {
-        // The last of 2,000 arrivals is due 50 µs before the window ends: released early it runs, released late it is missed.
+        // The last of 2,000 arrivals is due 50 µs before the window ends: released 100 µs late it would be missed.
         var time = ManualTime.MovedBy("LoadDotNet pacer", TimeSpan.FromMicroseconds(1));
         var profile = new LoadProfile(1, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(20_000) { MaxQueue = 4_000 } };
 
@@ -333,15 +376,32 @@ public class OpenModelTests
     public void A_queue_limit_is_not_negative() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new ArrivalRate(1) { MaxQueue = -1 });
 
-    /// <summary>The first call stays in until the window ends; the rest return at once.</summary>
-    private Workload.Sync StuckUntilTheWindowEnds(TimeSpan window)
+    /// <summary>
+    /// Every call made in the window lasts until it ends. Only the pacer moves the clock, and it is held half an
+    /// arrival after each of the first <paramref name="workers"/> arrivals until that call has begun: the workers are
+    /// all busy before any arrival has to wait.
+    /// </summary>
+    private static LoadPhaseResult RunWithWorkersStuck(int workers, TimeSpan window, ArrivalRate rate)
     {
-        var windowEnd = -1L;
-        return new Workload.Sync(() =>
+        var begun = 0;
+        var gap = 1 / rate.PerSecond;
+        // Arrivals are released up to 100 µs early, so at high rates more than one may be out before the first call begins.
+        var firstCheck = Math.Max(gap, 0.0002);
+        var time = ManualTime.MovedBy("LoadDotNet pacer", TimeSpan.FromMicroseconds(1), passed =>
+            Volatile.Read(ref begun) >= Math.Min(workers, (int)((passed.TotalSeconds + (firstCheck / 2)) / firstCheck)));
+        var start = time.GetTimestamp();
+        var workload = new Workload.Sync(() =>
         {
-            if (Interlocked.CompareExchange(ref windowEnd, _time.GetTimestamp() + (long)(window.TotalSeconds * 1e9), -1) != -1) return;
-            while (_time.GetTimestamp() < windowEnd) Thread.SpinWait(10);
+            Interlocked.Increment(ref begun);
+            while (time.GetElapsedTime(start) < window) Thread.SpinWait(10);
         });
+        return new LoadPhase(workload, new LoadProfile(workers, window) { Rate = rate }, time).Run(TestContext.Current.CancellationToken);
+    }
+
+    private static bool Signalled(ManualResetEventSlim signal)
+    {
+        signal.Set();
+        return true;
     }
 
     private LoadPhaseResult Run(Workload workload, LoadProfile profile, CancellationToken? cancellationToken = null) =>
