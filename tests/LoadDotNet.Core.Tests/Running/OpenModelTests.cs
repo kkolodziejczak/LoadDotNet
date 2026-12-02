@@ -41,11 +41,12 @@ public class OpenModelTests
     [Fact]
     public void A_ramp_up_raises_the_rate_linearly_and_throughput_counts_the_steady_part()
     {
-        var profile = new LoadProfile(2, TimeSpan.FromSeconds(2)) { Rate = RoomForAll, RampUp = TimeSpan.FromSeconds(1) };
+        // Arrivals by time t during a 2 s ramp-up to 1,000/s: 1,000 × t² / 4, so 250 in the first second, 1,000 by the second.
+        var profile = new LoadProfile(2, TimeSpan.FromSeconds(4)) { Rate = new ArrivalRate(1_000) { MaxQueue = 4_000 }, RampUp = TimeSpan.FromSeconds(2) };
 
         var result = Run(new Calls(_time).Taking(TimeSpan.Zero), profile);
 
-        Assert.Equal([500, 1_000], result.Timeline.Select(second => second.Operations));
+        Assert.Equal([250, 750, 1_000, 1_000], result.Timeline.Select(second => second.Operations));
         Assert.Equal(1_000, result.OperationsPerSecond(operationsPerInvoke: 1));
     }
 
@@ -66,6 +67,53 @@ public class OpenModelTests
         Assert.Equal(7, result.Operations);
         Assert.Equal(993, result.Dropped);
         Assert.Equal(1_000, result.Offered);
+    }
+
+    [Fact]
+    public void A_free_sync_worker_starts_each_call_when_it_is_due_not_when_it_was_released()
+    {
+        // Each call takes 20 µs; arrivals are released 100 µs early. Started on time, a call's latency is its 20 µs.
+        var result = Run(new Calls(_time).Taking(TimeSpan.FromMicroseconds(20)), new LoadProfile(2, TimeSpan.FromSeconds(0.2)) { Rate = new ArrivalRate(1_000) });
+
+        Assert.InRange(result.LatencyNanoseconds.ValueAtPercentile(50), 20_000, 60_000);
+    }
+
+    [Fact]
+    public void A_free_async_worker_starts_each_call_when_it_is_due_not_when_it_was_released()
+    {
+        var result = Run(new Calls(_time).TakingAsync(TimeSpan.FromMicroseconds(20)), new LoadProfile(2, TimeSpan.FromSeconds(0.2)) { Rate = new ArrivalRate(1_000) });
+
+        Assert.InRange(result.LatencyNanoseconds.ValueAtPercentile(50), 20_000, 60_000);
+    }
+
+    [Fact]
+    public void A_sparse_schedule_still_spans_the_whole_window()
+    {
+        // One arrival a second in a 0.5 s window: one call at the start, and the phase still lasts the half second.
+        var result = Run(new Calls(_time).Taking(TimeSpan.Zero), new LoadProfile(1, TimeSpan.FromSeconds(0.5)) { Rate = new ArrivalRate(1) });
+
+        Assert.Equal(1, result.Operations);
+        Assert.True(result.Elapsed >= TimeSpan.FromSeconds(0.5), $"The phase ended after {result.Elapsed}.");
+    }
+
+    [Fact]
+    public void The_default_queue_holds_10_ms_of_arrivals_plus_those_released_early()
+    {
+        // 50,000/s for 0.1 s and one worker stuck in its first call: the queue holds 500 (10 ms) + 5 (100 µs early).
+        var result = Run(StuckUntilTheWindowEnds(TimeSpan.FromSeconds(0.1)), new LoadProfile(1, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(50_000) });
+
+        Assert.Equal(1 + 500 + 5, result.Operations);
+        Assert.Equal(5_000 - 506, result.Dropped);
+    }
+
+    [Fact]
+    public void The_default_queue_holds_at_least_one_arrival_per_worker()
+    {
+        // 100/s is 1 arrival in 10 ms, fewer than the 3 workers, two of which are idle: none of the 10 arrivals drops.
+        var result = Run(new Calls(_time).Taking(TimeSpan.Zero), new LoadProfile(3, TimeSpan.FromSeconds(0.1)) { Rate = new ArrivalRate(100) });
+
+        Assert.Equal(10, result.Operations);
+        Assert.Equal(0, result.Dropped);
     }
 
     [Fact]
@@ -161,7 +209,7 @@ public class OpenModelTests
     [InlineData(ArrivalRate.MaxPerSecond + 1)]
     [InlineData(double.NaN)]
     public void A_rate_is_positive_and_at_most_the_maximum(double perSecond) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ArrivalRate(perSecond));
+        Assert.Contains("greater than 0 and at most", Assert.Throws<ArgumentOutOfRangeException>(() => new ArrivalRate(perSecond)).Message, StringComparison.Ordinal);
 
     [Fact]
     public void The_highest_rate_is_allowed() =>
@@ -170,6 +218,17 @@ public class OpenModelTests
     [Fact]
     public void A_queue_limit_is_not_negative() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new ArrivalRate(1) { MaxQueue = -1 });
+
+    /// <summary>The first call stays in until the window ends; the rest return at once.</summary>
+    private Workload.Sync StuckUntilTheWindowEnds(TimeSpan window)
+    {
+        var windowEnd = -1L;
+        return new Workload.Sync(() =>
+        {
+            if (Interlocked.CompareExchange(ref windowEnd, _time.GetTimestamp() + (long)(window.TotalSeconds * 1e9), -1) != -1) return;
+            while (_time.GetTimestamp() < windowEnd) Thread.SpinWait(10);
+        });
+    }
 
     private LoadPhaseResult Run(Workload workload, LoadProfile profile, CancellationToken? cancellationToken = null) =>
         new LoadPhase(workload, profile, _time).Run(cancellationToken ?? TestContext.Current.CancellationToken);

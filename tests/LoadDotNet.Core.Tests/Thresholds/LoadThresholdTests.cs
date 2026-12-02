@@ -113,7 +113,7 @@ public class LoadThresholdTests
     [InlineData(1.1)]
     [InlineData(double.NaN)]
     public void A_dropped_ratio_limit_is_between_zero_and_one(double limit) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DroppedRatioLimit(limit));
+        Assert.Contains("from 0 to 1", Assert.Throws<ArgumentOutOfRangeException>(() => new DroppedRatioLimit(limit)).Message, StringComparison.Ordinal);
 
     [Fact]
     public void An_error_ratio_equal_to_its_limit_passes_whatever_the_floating_point_rounding()
@@ -130,6 +130,13 @@ public class LoadThresholdTests
     }
 
     [Fact]
+    public void A_ratio_limit_of_one_allows_every_call_to_fail_or_drop()
+    {
+        Assert.Null(new ErrorRatioLimit(1).Check(Run(new Calls(_time).Failing(every: 1, HundredMicroseconds)), 1));
+        Assert.Null(new DroppedRatioLimit(1).Check(Overloaded(), 1));
+    }
+
+    [Fact]
     public void No_errors_pass_a_zero_error_limit() =>
         Assert.Null(new ErrorRatioLimit(0).Check(Run(new Calls(_time).Taking(HundredMicroseconds)), 1));
 
@@ -141,19 +148,65 @@ public class LoadThresholdTests
     public void A_latency_limit_needs_a_percentile_in_range_and_a_positive_limit(double percentile, double limitMicroseconds) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new LatencyLimit(percentile, TimeSpan.FromMicroseconds(limitMicroseconds)));
 
+    [Fact]
+    public void A_percentile_out_of_range_says_what_is_allowed() =>
+        Assert.Contains("greater than 0 and at most 100", Assert.Throws<ArgumentOutOfRangeException>(() => new LatencyLimit(0, TimeSpan.FromSeconds(1))).Message, StringComparison.Ordinal);
+
     [Theory]
     [InlineData(0)]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
     public void A_throughput_floor_is_a_positive_number(double floor) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ThroughputFloor(floor));
+        Assert.Contains("greater than zero", Assert.Throws<ArgumentOutOfRangeException>(() => new ThroughputFloor(floor)).Message, StringComparison.Ordinal);
 
     [Theory]
     [InlineData(-0.1)]
     [InlineData(1.1)]
     [InlineData(double.NaN)]
     public void An_error_ratio_limit_is_between_zero_and_one(double limit) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ErrorRatioLimit(limit));
+        Assert.Contains("from 0 to 1", Assert.Throws<ArgumentOutOfRangeException>(() => new ErrorRatioLimit(limit)).Message, StringComparison.Ordinal);
+
+    public static TheoryData<LoadThreshold> EveryKindOfLimit =>
+    [
+        new LatencyLimit(99, TimeSpan.FromSeconds(1)),
+        new ThroughputFloor(1),
+        new ErrorRatioLimit(0),
+        new DroppedRatioLimit(0),
+    ];
+
+    [Theory]
+    [MemberData(nameof(EveryKindOfLimit))]
+    public void A_limit_needs_a_result_to_check(LoadThreshold limit) =>
+        Assert.Throws<ArgumentNullException>(() => limit.Check(null!, 1));
+
+    [Theory]
+    [InlineData(2_000, 1_000, "latency 2 ms is above the limit of 1 ms")]
+    [InlineData(1_000, 999, "latency 1 ms is above the limit of 999 µs")]
+    [InlineData(1, 0.5, "latency 1 µs is above the limit of 500 ns")]
+    public void Latencies_read_in_the_unit_that_fits_them(int callMicroseconds, double limitMicroseconds, string expected)
+    {
+        var violation = new LatencyLimit(100, TimeSpan.FromMicroseconds(limitMicroseconds)).Check(Run(new Calls(_time).Taking(TimeSpan.FromMicroseconds(callMicroseconds))), 1);
+
+        Assert.Contains(expected, violation, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_broken_error_limit_gives_the_share_of_failed_calls()
+    {
+        var violation = new ErrorRatioLimit(0.1).Check(Run(new Calls(_time).Failing(every: 4, HundredMicroseconds)), 1);
+
+        Assert.Contains("(25%), above the limit of 10%", violation, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_broken_dropped_limit_gives_the_share_of_dropped_arrivals()
+    {
+        var result = Overloaded();
+
+        var violation = new DroppedRatioLimit(0).Check(result, 1);
+
+        Assert.Contains($"({(double)result.Dropped!.Value / 1_000:0.##%})", violation, StringComparison.Ordinal);
+    }
 
     /// <summary>1,000 arrivals in a second for one worker whose calls take 2 ms: about half are dropped.</summary>
     private static LoadPhaseResult Overloaded()
