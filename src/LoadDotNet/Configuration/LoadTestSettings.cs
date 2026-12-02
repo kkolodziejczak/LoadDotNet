@@ -14,6 +14,12 @@ internal sealed record LoadTestSettings
     public static readonly LoadTestSettings Default = new();
 
     private const double MaxSeconds = 86_400;
+    private const int MaxWorkers = 100_000;
+    private const int MaxQueueLength = 10_000_000;
+
+    /// <summary>Each worker keeps three counters per second of the window: 24 bytes.</summary>
+    private const double TimelineBytesPerWorkerSecond = 24;
+    private const double MaxTimelineBytes = 1L << 30;
 
     public int Workers { get; init; } = Environment.ProcessorCount;
 
@@ -68,18 +74,29 @@ internal sealed record LoadTestSettings
 
     private IEnumerable<(bool Holds, string Problem)> Rules() =>
     [
-        (Workers >= 1, "Workers must be 0 (one per logical processor) or more."),
+        (Workers is >= 1 and <= MaxWorkers, "Workers must be 0 (one per logical processor) or up to 100,000."),
+        (TimelineBytes() <= MaxTimelineBytes, $"Workers × DurationSeconds is too large: each worker keeps 24 bytes per second of the window, {TimelineBytes() / (1L << 30):0.#} GiB here, and at most 1 GiB is allowed. Use fewer workers or a shorter window."),
         (DurationSeconds is >= 0.001 and <= MaxSeconds, "DurationSeconds must be from 0.001 to 86,400 (one day)."),
         (WarmupSeconds is 0 or (>= 0.001 and <= MaxSeconds), "WarmupSeconds must be 0 (no warmup) or from 0.001 to 86,400 (one day)."),
         (DrainTimeoutSeconds is >= 0 and <= MaxSeconds, "DrainTimeoutSeconds must be from 0 to 86,400 (one day)."),
-        (RampUpSeconds >= 0 && RampUpSeconds < DurationSeconds, "RampUpSeconds must be from 0 (no ramp-up) to less than DurationSeconds."),
+        (RampUpSeconds >= 0 && RampUpSeconds < DurationSeconds && DurationSeconds <= MaxSeconds
+            && TimeSpan.FromSeconds(RampUpSeconds) < TimeSpan.FromSeconds(DurationSeconds),
+            "RampUpSeconds must be from 0 (no ramp-up) to less than DurationSeconds."),
         (TargetRps is >= 0 and <= ArrivalRate.MaxPerSecond, "TargetRps must be 0 (closed model: workers call back to back) or up to 10,000,000."),
-        (MaxQueue >= 0, "MaxQueue must be 0 (the default queue) or more."),
+        (MaxQueue is >= 0 and <= MaxQueueLength, "MaxQueue must be 0 (the default queue) or up to 10,000,000."),
         (MaxQueue == 0 || TargetRps > 0, "MaxQueue applies only to the open model: set TargetRps, or remove MaxQueue."),
-        .. Limits().Select(limit => (limit.Value >= 0 && double.IsFinite(limit.Value), $"{limit.Name} must be 0 (no limit) or more.")),
+        .. LatencyLimits().Select(limit => (limit.Milliseconds is 0 or (>= 0.0001 and <= MaxSeconds * 1_000),
+            $"{limit.Name} must be 0 (no limit) or from 0.0001 to 86,400,000.")),
+        (MinOpsPerSecond >= 0 && double.IsFinite(MinOpsPerSecond), "MinOpsPerSecond must be 0 (no limit) or more."),
         (MaxErrorRatio is >= 0 and <= 1, "MaxErrorRatio must be from 0 (no failed call allowed) to 1 (any number of failed calls)."),
         (MaxDroppedRatio is >= 0 and <= 1, "MaxDroppedRatio must be from 0 (no dropped arrival allowed) to 1 (any number of dropped arrivals)."),
     ];
+
+    /// <summary>What the per-second timelines of the longer phase take, at most; NaN windows count as nothing here.</summary>
+    private double TimelineBytes() =>
+        Math.Max(Workers, 1) * Math.Ceiling(Math.Max(Finite(DurationSeconds), Finite(WarmupSeconds))) * TimelineBytesPerWorkerSecond;
+
+    private static double Finite(double seconds) => double.IsFinite(seconds) ? Math.Max(seconds, 0) : 0;
 
     /// <summary>The limits a measured phase must stay within, each with the setting that asked for it.</summary>
     public IEnumerable<(LoadThreshold Threshold, string Setting)> Thresholds()
@@ -111,9 +128,6 @@ internal sealed record LoadTestSettings
         (99, nameof(MaxP99Milliseconds), MaxP99Milliseconds),
         (100, nameof(MaxLatencyMilliseconds), MaxLatencyMilliseconds),
     ];
-
-    private IEnumerable<(string Name, double Value)> Limits() =>
-        LatencyLimits().Select(limit => (limit.Name, limit.Milliseconds)).Append((nameof(MinOpsPerSecond), MinOpsPerSecond));
 
     private (string Name, object Value, object DefaultValue)[] Entries() =>
     [

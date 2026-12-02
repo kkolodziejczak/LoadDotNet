@@ -69,6 +69,7 @@ LoadDotNet.Core.Running.LoadPhaseResult.Dropped.get -> long?
 LoadDotNet.Core.Running.LoadPhaseResult.Elapsed.get -> System.TimeSpan
 LoadDotNet.Core.Running.LoadPhaseResult.Errors.get -> long
 LoadDotNet.Core.Running.LoadPhaseResult.LatencyNanoseconds.get -> LoadDotNet.Core.Recording.LatencyHistogram!
+LoadDotNet.Core.Running.LoadPhaseResult.Offered.get -> long?
 LoadDotNet.Core.Running.LoadPhaseResult.Operations.get -> long
 LoadDotNet.Core.Running.LoadPhaseResult.OperationsPerSecond(long operationsPerInvoke) -> double
 LoadDotNet.Core.Running.LoadPhaseResult.RampUp.get -> System.TimeSpan

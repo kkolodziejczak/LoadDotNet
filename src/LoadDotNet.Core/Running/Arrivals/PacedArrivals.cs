@@ -14,13 +14,16 @@ internal sealed class PacedArrivals : ArrivalModel
     private readonly TimeProvider _time;
     private readonly ArrivalSchedule _schedule;
     private readonly ArrivalQueue _queue;
+    private readonly double _windowSeconds;
     private readonly long _lead;
+    private long _offered;
     private long _dropped;
 
     public PacedArrivals(LoadProfile profile, ArrivalRate rate, TimeProvider time)
     {
         _time = time;
         _schedule = new ArrivalSchedule(rate.PerSecond, profile.RampUp.TotalSeconds);
+        _windowSeconds = profile.Duration.TotalSeconds;
         _lead = Clock.Ticks(Lead, time);
         // Early-released arrivals sit in the queue for up to the lead: room for them on top, so the lead drops nothing.
         var queued = rate.MaxQueue > 0 ? rate.MaxQueue : Math.Max(profile.Workers, ArrivalsIn(QueueFor, rate));
@@ -28,6 +31,8 @@ internal sealed class PacedArrivals : ArrivalModel
     }
 
     public override int Pacers => 1;
+
+    public override long? Offered => Interlocked.Read(ref _offered);
 
     public override long? Dropped => Interlocked.Read(ref _dropped);
 
@@ -40,7 +45,8 @@ internal sealed class PacedArrivals : ArrivalModel
 
     /// <summary>
     /// Offers every arrival due inside the window, then waits for the window's end, so a sparse schedule still spans
-    /// it. Completes the queue however it ends, so no worker waits forever.
+    /// it. Cancellation ends it within one short sleep, and nothing is offered after it. Completes the queue however it
+    /// ends, so no worker waits forever.
     /// </summary>
     private void Pace(StartGate gate, CancellationToken cancellationToken)
     {
@@ -49,19 +55,28 @@ internal sealed class PacedArrivals : ArrivalModel
             if (!gate.Pass()) return;
             var window = gate.Window;
             using var waiter = new PreciseWaiter(_time);
-            for (long arrival = 0; !cancellationToken.IsCancellationRequested; arrival++)
+            for (long arrival = 0; DueInWindow(arrival, window, out var due) && waiter.WaitUntil(due - _lead, cancellationToken); arrival++)
             {
-                var due = window.Start + Clock.Ticks(_schedule.DueSeconds(arrival), _time);
-                if (due >= window.End) break;
-                waiter.WaitUntil(due - _lead);
+                Interlocked.Increment(ref _offered);
                 if (!_queue.TryWrite(due)) Interlocked.Increment(ref _dropped);
             }
-            if (!cancellationToken.IsCancellationRequested) waiter.WaitUntil(window.End);
+            waiter.WaitUntil(window.End, cancellationToken);
         }
         finally
         {
             _queue.Complete();
         }
+    }
+
+    /// <summary>
+    /// When arrival <paramref name="arrival"/> is due; false when that is not inside the window. Compared in seconds
+    /// first: at a tiny rate the next due time is too far off to convert to clock ticks.
+    /// </summary>
+    private bool DueInWindow(long arrival, Window window, out long due)
+    {
+        var dueSeconds = _schedule.DueSeconds(arrival);
+        due = dueSeconds < _windowSeconds ? window.Start + Clock.Ticks(dueSeconds, _time) : window.End;
+        return due < window.End;
     }
 
     private sealed class Cursor(ArrivalQueue queue, TimeProvider time) : ArrivalCursor

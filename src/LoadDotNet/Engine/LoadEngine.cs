@@ -18,7 +18,9 @@ namespace LoadDotNet.Engine;
 /// Runs one load case in the benchmark process: a warmup phase, then the measured phase. Never throws: an engine
 /// exception can take the whole BenchmarkDotNet run down, so failures are reported to the host instead.
 /// </summary>
-internal sealed class LoadEngine(EngineParameters parameters) : IEngine
+/// <param name="parameters">What BenchmarkDotNet hands every engine.</param>
+/// <param name="globalSetupRan">Whether [GlobalSetup] ran; [GlobalCleanup] runs only after it.</param>
+internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRan) : IEngine
 {
     private static readonly RunResults NoResults = new([], OutlierMode.DontRemove, GcStats.Empty, ThreadingStats.Empty, exceptionFrequency: 0);
     private bool _workersAbandoned;
@@ -59,15 +61,26 @@ internal sealed class LoadEngine(EngineParameters parameters) : IEngine
         }
     }
 
-    /// <summary>Runs [GlobalCleanup], unless a worker is still inside a call and would race it.</summary>
+    /// <summary>
+    /// Runs [GlobalCleanup], unless a worker is still inside a call and would race it. A cleanup that throws is
+    /// reported, as BenchmarkDotNet's own engine does, instead of crashing the benchmark process.
+    /// </summary>
     public void Dispose()
     {
+        if (!globalSetupRan) return;
         if (_workersAbandoned)
         {
             Host.WriteLine("// LoadDotNet: [GlobalCleanup] skipped, a worker is still inside a call.");
             return;
         }
-        GlobalCleanupAction?.Invoke();
+        try
+        {
+            GlobalCleanupAction?.Invoke();
+        }
+        catch (Exception exception)
+        {
+            Host.SendError($"LoadDotNet: [GlobalCleanup] threw {exception.GetType().Name}: {exception.Message}");
+        }
     }
 
     private RunResults Measure()
@@ -123,11 +136,11 @@ internal sealed class LoadEngine(EngineParameters parameters) : IEngine
     {
         if (result.AbandonedWorkers == 0) return false;
         _workersAbandoned = true;
-        var stuck = string.Create(CultureInfo.InvariantCulture,
-            $"{result.AbandonedWorkers} workers were still inside a call when the {phase}'s drain timeout ran out");
+        var (workers, their) = result.AbandonedWorkers == 1 ? ("1 worker was", "its") : ($"{result.AbandonedWorkers:N0} workers were", "their");
+        var stuck = $"{workers} still inside a call when the {phase}'s drain timeout ran out";
         if (settings.AllowAbandonedWorkers)
         {
-            Host.WriteLine($"// LoadDotNet: {stuck}; their calls are left out (AllowAbandonedWorkers = true).");
+            Host.WriteLine($"// LoadDotNet: {stuck}; {their} calls are left out (AllowAbandonedWorkers = true).");
             return false;
         }
         Fail($"{stuck}; the case has no result. Set AllowAbandonedWorkers = true to report the calls that finished.");

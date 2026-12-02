@@ -259,6 +259,29 @@ public class LoadPhaseTests
             new LoadProfile(1, TimeSpan.FromSeconds(2)) { RampUp = TimeSpan.FromSeconds(seconds) });
 
     [Fact]
+    public void A_failure_of_one_worker_is_thrown_even_while_another_worker_is_stuck_in_a_call()
+    {
+        using var release = new ManualResetEventSlim();
+        var stuck = 0;
+        var brokenClock = ManualTime.FailingOnceAfter(reads: 20);
+        var workload = new Workload.Sync(() =>
+        {
+            if (Interlocked.CompareExchange(ref stuck, 1, 0) == 0) release.Wait(TestContext.Current.CancellationToken);
+            else brokenClock.Advance(HundredMicroseconds);
+        });
+        var profile = new LoadProfile(workers: 2, TimeSpan.FromSeconds(1)) { DrainTimeout = TimeSpan.FromMilliseconds(100) };
+
+        try
+        {
+            Assert.Throws<ClockBrokeException>(() => new LoadPhase(workload, profile, brokenClock).Run(TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
     public void A_phase_runs_once()
     {
         var phase = new LoadPhase(new Calls(_time).Taking(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)), _time);
@@ -311,7 +334,6 @@ public class LoadPhaseTests
     private sealed class RampTurns(ManualTime time)
     {
         private const long Turn = 250_000_000;
-        private static readonly TimeSpan Creep = TimeSpan.FromTicks(100); // 10 µs
         private readonly ConcurrentDictionary<object, long> _starts = new();
         private long _origin = -1;
 
@@ -320,9 +342,16 @@ public class LoadPhaseTests
             var now = time.GetTimestamp();
             if (_starts.TryAdd(worker, now)) Interlocked.CompareExchange(ref _origin, now, -1);
             var due = Math.Min(4, ((now - Interlocked.Read(ref _origin)) / Turn) + 1);
-            // A timer due "in x" counts from when it was created, a little after the worker read the clock: creep the
-            // clock on slowly until a late timer fires, so the wait never deadlocks and lateness stays tiny.
-            while (!SpinWait.SpinUntil(() => _starts.Count >= due, TimeSpan.FromMilliseconds(1))) time.Advance(Creep);
+            // A timer due "in x" counts from when it was created, which can be well after the worker read the clock if
+            // its thread was preempted while the others raced the clock on. Creep the clock forward, doubling the step
+            // each real millisecond, until that late timer fires: the wait always ends, and lateness stays within twice
+            // the timer's own delay.
+            var creep = TimeSpan.FromTicks(10);
+            while (!SpinWait.SpinUntil(() => _starts.Count >= due, TimeSpan.FromMilliseconds(1)))
+            {
+                time.Advance(creep);
+                creep *= 2;
+            }
             time.Advance(HundredMicroseconds);
         }
 
@@ -330,7 +359,7 @@ public class LoadPhaseTests
         {
             var starts = _starts.Values.Order().ToArray();
             Assert.Equal(4, starts.Length);
-            Assert.All(starts.Select((start, worker) => start - starts[0] - (worker * Turn)), late => Assert.InRange(late, 0, 1_000_000));
+            Assert.All(starts.Select((start, worker) => start - starts[0] - (worker * Turn)), late => Assert.InRange(late, 0, Turn - 1)); // never early, never a whole turn late
         }
     }
 

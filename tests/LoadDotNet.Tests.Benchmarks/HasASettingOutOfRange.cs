@@ -6,6 +6,9 @@ namespace LoadDotNet.Tests.Benchmarks;
 [LoadTest(Workers = 1, DurationSeconds = 0, WarmupSeconds = 0)]
 public class HasASettingOutOfRange
 {
+    [GlobalSetup]
+    public void Setup() => throw new InvalidOperationException("[GlobalSetup] ran for a profile that cannot run.");
+
     [Benchmark]
     public int NeverMeasured() => 1;
 }

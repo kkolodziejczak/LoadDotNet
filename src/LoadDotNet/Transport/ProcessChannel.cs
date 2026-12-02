@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using LoadDotNet.Configuration;
 using LoadDotNet.Core.Reporting;
 
@@ -16,11 +17,17 @@ internal static class ProcessChannel
     private const string SettingsVariable = "LOADDOTNET_SETTINGS";
     private const string ResultFileVariable = "LOADDOTNET_RESULT_FILE";
 
+    /// <summary>
+    /// A setting can be NaN or infinite: validation reports it, but the case's process still starts, and it must get
+    /// the settings to fail with that same message instead of the host crashing here.
+    /// </summary>
+    private static readonly JsonSerializerOptions Json = new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
+
     /// <summary>Host: prepares a benchmark process that has not started yet. Returns the path its report will be written to.</summary>
     public static string Open(ProcessStartInfo process, LoadTestSettings settings)
     {
         var resultFile = Path.Combine(Path.GetTempPath(), $"loaddotnet-{Guid.NewGuid():N}.json");
-        process.Environment[SettingsVariable] = JsonSerializer.Serialize(settings);
+        process.Environment[SettingsVariable] = JsonSerializer.Serialize(settings, Json);
         process.Environment[ResultFileVariable] = resultFile;
         return resultFile;
     }
@@ -34,7 +41,7 @@ internal static class ProcessChannel
         if (string.IsNullOrWhiteSpace(json)) return false;
         try
         {
-            settings = JsonSerializer.Deserialize<LoadTestSettings>(json);
+            settings = JsonSerializer.Deserialize<LoadTestSettings>(json, Json);
             problem = $"{SettingsVariable} is empty.";
             return settings is not null;
         }

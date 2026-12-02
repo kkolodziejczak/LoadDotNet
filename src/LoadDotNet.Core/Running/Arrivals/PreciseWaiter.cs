@@ -9,6 +9,9 @@ internal sealed class PreciseWaiter : IDisposable
 {
     private static readonly TimeSpan SpinFor = TimeSpan.FromMilliseconds(1);
 
+    /// <summary>The longest single sleep, so a cancellation is seen within it.</summary>
+    private static readonly TimeSpan SleepAtMost = TimeSpan.FromMilliseconds(50);
+
     private readonly TimeProvider _time;
     private readonly long _spinTicks;
     private readonly bool _sleeps;
@@ -23,16 +26,20 @@ internal sealed class PreciseWaiter : IDisposable
         _timer = _sleeps ? HighResolutionTimer.TryCreate() : null;
     }
 
-    public void WaitUntil(long timestamp)
+    /// <summary>Waits until <paramref name="timestamp"/>; false when cancelled first.</summary>
+    public bool WaitUntil(long timestamp, CancellationToken cancellationToken)
     {
-        while (true)
+        while (!cancellationToken.IsCancellationRequested)
         {
             var remaining = timestamp - _time.GetTimestamp();
-            if (remaining <= 0) return;
-            if (_sleeps && remaining > _spinTicks) Sleep(TimeSpan.FromSeconds((double)(remaining - _spinTicks) / _time.TimestampFrequency));
+            if (remaining <= 0) return true;
+            if (_sleeps && remaining > _spinTicks) Sleep(Shorter(TimeSpan.FromSeconds((double)(remaining - _spinTicks) / _time.TimestampFrequency), SleepAtMost));
             else Thread.SpinWait(20);
         }
+        return false;
     }
+
+    private static TimeSpan Shorter(TimeSpan first, TimeSpan second) => first < second ? first : second;
 
     public void Dispose()
     {

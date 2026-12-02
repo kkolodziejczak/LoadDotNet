@@ -2,6 +2,7 @@ using System.ComponentModel;
 using BenchmarkDotNet.Engines;
 using BenchmarkDotNet.Jobs;
 using LoadDotNet.Configuration;
+using LoadDotNet.Transport;
 
 namespace LoadDotNet.Engine;
 
@@ -26,12 +27,16 @@ public sealed class LoadEngineFactory : IEngineFactory
     /// <summary>The settings of the job this factory belongs to; host side only.</summary>
     internal LoadTestSettings? Settings { get; }
 
-    /// <summary>Runs [GlobalSetup] and returns the engine, as BenchmarkDotNet 0.15's own factory does.</summary>
+    /// <summary>
+    /// Runs [GlobalSetup] and returns the engine, as BenchmarkDotNet 0.15's own factory does; skips it for settings
+    /// that cannot run, which the engine then reports without having touched the code under test.
+    /// </summary>
     public IEngine CreateReadyToRun(EngineParameters engineParameters)
     {
         ArgumentNullException.ThrowIfNull(engineParameters);
-        engineParameters.GlobalSetupAction?.Invoke();
-        return new LoadEngine(engineParameters);
+        var runnable = ProcessChannel.TryReadSettings(out var settings, out _) && !settings.Problems().Any();
+        if (runnable) engineParameters.GlobalSetupAction?.Invoke();
+        return new LoadEngine(engineParameters, globalSetupRan: runnable);
     }
 
     /// <summary>

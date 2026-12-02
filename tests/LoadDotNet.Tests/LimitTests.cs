@@ -34,7 +34,30 @@ public class LimitTests(BenchmarkRun run)
 
     [Fact]
     public void The_numbers_of_a_failed_case_are_still_in_the_log() =>
-        Assert.Matches(@"// LoadDotNet: Ops/s [\d,]+, p50 .*, Errors [\d,]+", run.Log);
+        Assert.Matches(@"// LoadDotNet: Workers=1, DurationSeconds=0\.5, WarmupSeconds=0, MaxP99Milliseconds=0\.5\r?\n(.*\r?\n)*?// LoadDotNet: Ops/s [\d,]+, p50 .*, Errors [\d,]+", run.Log);
+
+    [Fact]
+    public void A_setting_that_is_not_a_number_is_reported_and_the_rest_of_the_run_goes_on()
+    {
+        var report = run.Load("NotANumber");
+
+        Assert.False(report.Success);
+        Assert.Contains("has a [LoadTest] setting out of range: MaxP99Milliseconds must be 0 (no limit) or from 0.0001 to 86,400,000.", run.Log, StringComparison.Ordinal);
+        Assert.Contains("has a [LoadTest] setting out of range: MaxP90Milliseconds must be 0 (no limit) or from 0.0001 to 86,400,000.", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Analyzing_launch_variance_is_rejected_because_a_load_job_runs_in_one_process()
+    {
+        var report = run.Load("InSeveralProcesses");
+
+        Assert.False(report.Success);
+        Assert.Contains("runs in more than one process (--launchCount, [ProcessCount] or launch-variance analysis); a load job runs in one.", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_global_cleanup_that_throws_is_reported_not_left_to_crash_the_benchmark_process() =>
+        Assert.Contains("LoadDotNet: [GlobalCleanup] threw InvalidOperationException: Cleanup failed.", run.Log, StringComparison.Ordinal);
 
     [Fact]
     public void Allowed_failed_calls_keep_the_case_passing() =>
@@ -46,7 +69,7 @@ public class LimitTests(BenchmarkRun run)
         var report = run.Load("HangsOnceAllowed");
 
         Assert.True(report.Success, run.Log);
-        Assert.Contains("1 workers were still inside a call when the measured phase's drain timeout ran out; their calls are left out (AllowAbandonedWorkers = true).", run.Log, StringComparison.Ordinal);
+        Assert.Contains("1 worker was still inside a call when the measured phase's drain timeout ran out; its calls are left out (AllowAbandonedWorkers = true).", run.Log, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -57,6 +80,7 @@ public class LimitTests(BenchmarkRun run)
         Assert.False(report.Success);
         Assert.Contains("has a [LoadTest] setting out of range: DurationSeconds must be from 0.001 to 86,400 (one day).", run.Log, StringComparison.Ordinal);
         Assert.Contains("LoadDotNet: DurationSeconds must be from 0.001 to 86,400 (one day).", run.Log, StringComparison.Ordinal);
+        Assert.DoesNotContain("[GlobalSetup] ran for a profile that cannot run.", run.Log, StringComparison.Ordinal);
     }
 
     [Fact]

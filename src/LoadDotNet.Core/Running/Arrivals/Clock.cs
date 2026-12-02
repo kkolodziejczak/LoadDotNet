@@ -5,7 +5,11 @@ internal static class Clock
 {
     public static long Ticks(TimeSpan span, TimeProvider time) => Ticks(span.TotalSeconds, time);
 
-    public static long Ticks(double seconds, TimeProvider time) => (long)(seconds * time.TimestampFrequency);
+    /// <summary>
+    /// Rounded to the nearest tick, not truncated: 2 ms + 19 ms comes out a hair below 21 ms in floating point, and must
+    /// still land on the end of a 21 ms window.
+    /// </summary>
+    public static long Ticks(double seconds, TimeProvider time) => (long)Math.Round(seconds * time.TimestampFrequency);
 
     /// <summary>
     /// Waits on the clock's own timer until <paramref name="timestamp"/>; completes at once when it has passed.

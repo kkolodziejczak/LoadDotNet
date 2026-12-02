@@ -8,6 +8,8 @@ internal sealed class BackToBackArrivals(LoadProfile profile, TimeProvider time)
 {
     public override int Pacers => 0;
 
+    public override long? Offered => null;
+
     public override long? Dropped => null;
 
     public override ArrivalCursor CursorFor(int worker) =>

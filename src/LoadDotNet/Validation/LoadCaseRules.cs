@@ -1,3 +1,4 @@
+using BenchmarkDotNet.Environments;
 using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
 using BenchmarkDotNet.Validators;
@@ -17,8 +18,8 @@ internal static class LoadCaseRules
     [
         (benchmarkCase, _) => Problem(benchmarkCase.Job.HasValue(InfrastructureMode.ToolchainCharacteristic) && benchmarkCase.Job.Infrastructure.Toolchain.IsInProcess,
             "runs in-process, which LoadDotNet does not support on BenchmarkDotNet 0.15; remove --inProcess or the in-process toolchain for load jobs."),
-        (benchmarkCase, _) => Problem(benchmarkCase.Job.HasValue(RunMode.LaunchCountCharacteristic) && benchmarkCase.Job.Run.LaunchCount != 1,
-            "has more than one launch (--launchCount or [ProcessCount]); a load job runs in one process."),
+        (benchmarkCase, _) => Problem(Launches(benchmarkCase.Job) != 1,
+            "runs in more than one process (--launchCount, [ProcessCount] or launch-variance analysis); a load job runs in one."),
         (benchmarkCase, _) => Problem(benchmarkCase.Descriptor.IterationSetupMethod is not null || benchmarkCase.Descriptor.IterationCleanupMethod is not null,
             IterationHooks.Problem),
         (_, settings) => settings.Problems().Select(problem => $"has a [LoadTest] setting out of range: {problem}"),
@@ -37,6 +38,12 @@ internal static class LoadCaseRules
     }
 
     private static IEnumerable<string> Problem(bool broken, string problem) => broken ? [problem] : [];
+
+    /// <summary>How many processes BenchmarkDotNet 0.15 starts for a job: its launch count, else 2 with launch-variance analysis.</summary>
+    private static int Launches(Job job) =>
+        job.HasValue(RunMode.LaunchCountCharacteristic) ? job.Run.LaunchCount
+        : job.ResolveValue(AccuracyMode.AnalyzeLaunchVarianceCharacteristic, EnvironmentResolver.Instance) ? 2
+        : 1;
 
     private static ValidationError Error(BenchmarkCase benchmarkCase, string problem) =>
         new(isCritical: false, $"LoadDotNet: {benchmarkCase.DisplayInfo} {problem}", benchmarkCase);

@@ -24,7 +24,7 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
     /// A clock that moves on by <paramref name="perRead"/> each time it is read, so time passes while threads wait on
     /// it: what a pacer that spins to its next arrival needs.
     /// </summary>
-    public static ManualTime Ticking(TimeSpan perRead) => new() { _perRead = perRead };
+    public static ManualTime Ticking(TimeSpan perRead, long ticksPerSecond = 1_000_000_000) => new(ticksPerSecond) { _perRead = perRead };
 
     public override long GetTimestamp()
     {

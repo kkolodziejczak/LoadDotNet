@@ -25,6 +25,7 @@ public sealed class LatencyLimit : LoadThreshold
     public override string? Check(LoadPhaseResult result, long operationsPerInvoke)
     {
         ArgumentNullException.ThrowIfNull(result);
+        if (result.LatencyNanoseconds.Count == 0) return $"no successful call, so there is no {Name} latency to check.";
         var measured = result.LatencyNanoseconds.ValueAtPercentile(_percentile);
         var limit = _limit.TotalNanoseconds;
         return measured <= limit

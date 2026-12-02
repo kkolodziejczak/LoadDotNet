@@ -84,7 +84,7 @@ public class LoadTestTests(BenchmarkRun run)
         var report = run.Load("HangsOnce");
 
         Assert.False(report.Success);
-        Assert.Contains("1 workers were still inside a call when the measured phase's drain timeout ran out", run.Log, StringComparison.Ordinal);
+        Assert.Contains("1 worker was still inside a call when the measured phase's drain timeout ran out", run.Log, StringComparison.Ordinal);
         Assert.Contains("[GlobalCleanup] skipped", run.Log, StringComparison.Ordinal);
     }
 

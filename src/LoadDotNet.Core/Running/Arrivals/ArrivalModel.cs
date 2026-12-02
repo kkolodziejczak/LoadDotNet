@@ -9,6 +9,9 @@ internal abstract class ArrivalModel
     /// <summary>Threads besides the workers that must be ready before the window opens.</summary>
     public abstract int Pacers { get; }
 
+    /// <summary>Arrivals the model offered, taken or dropped; null when calls do not arrive on a schedule.</summary>
+    public abstract long? Offered { get; }
+
     /// <summary>Arrivals the model offered but no worker could take; null when the model never drops any.</summary>
     public abstract long? Dropped { get; }
 

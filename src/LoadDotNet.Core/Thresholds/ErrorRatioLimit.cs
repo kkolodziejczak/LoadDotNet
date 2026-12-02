@@ -20,7 +20,8 @@ public sealed class ErrorRatioLimit : LoadThreshold
     public override string? Check(LoadPhaseResult result, long operationsPerInvoke)
     {
         ArgumentNullException.ThrowIfNull(result);
-        if (result.Errors <= _ratio * result.Operations) return null;
+        // Decimal, not double: 0.29 × 100 must be 29, and in doubles it comes out below.
+        if (result.Errors <= (decimal)_ratio * result.Operations) return null;
         return string.Create(CultureInfo.InvariantCulture,
             $"{result.Errors:N0} of {result.Operations:N0} calls failed ({(double)result.Errors / result.Operations:0.##%}), above the limit of {_ratio:0.##%}.");
     }

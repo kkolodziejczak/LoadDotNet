@@ -31,6 +31,30 @@ public class LoadThresholdTests
     }
 
     [Theory]
+    [InlineData(50, 50)]
+    [InlineData(90, 90)]
+    [InlineData(99, 99)]
+    [InlineData(100, 100)]
+    public void A_latency_limit_checks_its_own_percentile(double percentile, int microseconds)
+    {
+        // Calls take 1, 2, ... 100 µs in turn: the n-th percentile is n µs, reported up to 0.8 % high (one bucket).
+        var costs = Enumerable.Range(1, 100).Select(cost => TimeSpan.FromMicroseconds(cost)).ToArray();
+        var result = Run(new Calls(_time).TakingInTurn(costs));
+
+        Assert.Null(new LatencyLimit(percentile, TimeSpan.FromMicroseconds(microseconds * 1.01)).Check(result, 1));
+        Assert.NotNull(new LatencyLimit(percentile, TimeSpan.FromMicroseconds(microseconds - 1)).Check(result, 1));
+    }
+
+    [Fact]
+    public void A_latency_limit_fails_when_no_call_succeeded_since_there_is_no_latency_to_check()
+    {
+        var violation = new LatencyLimit(99, TimeSpan.FromSeconds(1)).Check(Run(new Calls(_time).Failing(every: 1, HundredMicroseconds)), 1);
+
+        Assert.NotNull(violation);
+        Assert.Contains("no successful call", violation, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(1, 10_000)]
     [InlineData(2, 20_000)]
     public void Throughput_at_its_floor_passes(long operationsPerInvoke, double floor) =>
@@ -90,6 +114,20 @@ public class LoadThresholdTests
     [InlineData(double.NaN)]
     public void A_dropped_ratio_limit_is_between_zero_and_one(double limit) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new DroppedRatioLimit(limit));
+
+    [Fact]
+    public void An_error_ratio_equal_to_its_limit_passes_whatever_the_floating_point_rounding()
+    {
+        // 100 calls of 10 ms, 29 of them fail; 0.29 × 100 is 28.999999999999996 in doubles.
+        var calls = 0;
+        var workload = new Workload.Sync(() =>
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(10));
+            if (calls++ % 100 < 29) throw new InvalidOperationException("planned failure");
+        });
+
+        Assert.Null(new ErrorRatioLimit(0.29).Check(Run(workload), 1));
+    }
 
     [Fact]
     public void No_errors_pass_a_zero_error_limit() =>

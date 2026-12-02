@@ -9,7 +9,8 @@ namespace LoadDotNet;
 
 /// <summary>
 /// Runs [Benchmark] methods under concurrent load as an extra BenchmarkDotNet job, and adds Ops/s, p50, p90, p99,
-/// Max and Errors columns to the summary; Mean becomes the mean latency of one operation under load.
+/// Max, Errors and (open model) Dropped columns to the summary; Mean becomes the mean latency of one operation under
+/// load.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -50,7 +51,7 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
     /// <summary>
     /// Concurrent callers. With <see cref="TargetRps"/>, the most calls in flight at once: give it room, since a call
     /// that finds every worker busy waits in the queue, and one that finds the queue full is dropped. 0, the default,
-    /// means one per logical processor.
+    /// means one per logical processor. At most 100,000.
     /// </summary>
     public int Workers { get; set; }
 
@@ -63,7 +64,8 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
     /// <summary>
     /// Open model: how many due calls may wait for a free worker; the next one is dropped and counted (see
     /// <see cref="MaxDroppedRatio"/>). 0, the default, allows the larger of <see cref="Workers"/> and 10 ms of
-    /// arrivals, which absorbs a short pause without drops.
+    /// arrivals, which absorbs a short pause without drops. Either way the queue has room on top for the calls released
+    /// 100 µs early (1 at 10,000 calls per second). At most 10,000,000.
     /// </summary>
     public int MaxQueue { get; set; }
 
@@ -90,7 +92,11 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
     /// </summary>
     public double RampUpSeconds { get; set; }
 
-    /// <summary>Fails the case when the median latency of the successful calls exceeds this many milliseconds. 0, the default, sets no limit.</summary>
+    /// <summary>
+    /// Fails the case when the median latency of the successful calls exceeds this many milliseconds. Like the other
+    /// latency limits it is compared with the value the summary shows, which reads up to 0.8 % high. 0, the default,
+    /// sets no limit; otherwise from 0.0001 (100 ns).
+    /// </summary>
     public double MaxP50Milliseconds { get; set; }
 
     /// <summary>Fails the case when the 90th percentile latency exceeds this many milliseconds. 0, the default, sets no limit.</summary>

@@ -23,9 +23,9 @@ public sealed class DroppedRatioLimit : LoadThreshold
     public override string? Check(LoadPhaseResult result, long operationsPerInvoke)
     {
         ArgumentNullException.ThrowIfNull(result);
-        if (result.Dropped is not { } dropped) return null;
-        var offered = result.Operations + dropped;
-        if (dropped <= _ratio * offered) return null;
+        if (result.Dropped is not { } dropped || result.Offered is not { } offered) return null;
+        // Decimal, not double: 0.29 × 100 must be 29, and in doubles it comes out below.
+        if (dropped <= (decimal)_ratio * offered) return null;
         return string.Create(CultureInfo.InvariantCulture,
             $"{dropped:N0} of {offered:N0} arrivals were dropped ({(double)dropped / offered:0.##%}) because every worker was busy and the queue was full, above the limit of {_ratio:0.##%}.");
     }

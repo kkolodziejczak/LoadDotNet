@@ -65,6 +65,7 @@ public class OpenModelTests
 
         Assert.Equal(7, result.Operations);
         Assert.Equal(993, result.Dropped);
+        Assert.Equal(1_000, result.Offered);
     }
 
     [Fact]
@@ -91,6 +92,63 @@ public class OpenModelTests
         var result = Run(workload, new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) }, cancellation.Token);
 
         Assert.InRange(result.Operations, 50, 51);
+        Assert.Equal(0, result.Dropped); // a pacer that went on would fill the queue nobody reads and drop the rest
+    }
+
+    [Fact]
+    public void A_rate_too_low_for_a_second_arrival_in_the_window_offers_one_call_and_ends()
+    {
+        var result = Run(new Calls(_time).Taking(TimeSpan.Zero), new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1e-300) });
+
+        Assert.Equal(1, result.Operations);
+        Assert.Equal(0, result.Dropped);
+    }
+
+    [Fact]
+    public void An_arrival_due_exactly_at_the_end_of_the_window_is_not_offered()
+    {
+        // 50/s after a 2 ms ramp-up: arrival 0 at 0, arrival 1 at 2 ms + 19 ms = 21 ms, the end of the window, which
+        // floating point puts a hair below it.
+        var time = ManualTime.Ticking(TimeSpan.FromTicks(10), ticksPerSecond: TimeSpan.TicksPerSecond);
+        var profile = new LoadProfile(1, TimeSpan.FromMilliseconds(21)) { Rate = new ArrivalRate(50), RampUp = TimeSpan.FromMilliseconds(2) };
+
+        var result = new LoadPhase(new Calls(time).Taking(TimeSpan.Zero), profile, time).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.Offered);
+        Assert.Equal(0, result.SteadyOperations);
+    }
+
+    [Fact]
+    public void Cancellation_ends_a_sparse_schedule_without_waiting_for_its_next_arrival()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var workload = new Workload.Sync(cancellation.Cancel);
+        var profile = new LoadProfile(1, TimeSpan.FromSeconds(30)) { Rate = new ArrivalRate(0.1), DrainTimeout = TimeSpan.FromSeconds(30) };
+        var started = TimeProvider.System.GetTimestamp();
+
+        var result = new LoadPhase(workload, profile).Run(cancellation.Token);
+
+        Assert.Equal(1, result.Operations);
+        Assert.True(TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(5), "Run waited for the next arrival, 10 s away.");
+    }
+
+    [Fact]
+    public void An_abandoned_worker_starts_no_queued_call_once_the_phase_is_over()
+    {
+        // The only worker is stuck in its first call past the drain timeout while 39 more calls wait in the queue.
+        using var release = new ManualResetEventSlim();
+        var calls = 0;
+        var workload = new Workload.Sync(() =>
+        {
+            if (Interlocked.Increment(ref calls) == 1) release.Wait(TestContext.Current.CancellationToken);
+        });
+        var profile = new LoadProfile(1, TimeSpan.FromMilliseconds(40)) { Rate = new ArrivalRate(1_000) { MaxQueue = 80 }, DrainTimeout = TimeSpan.FromMilliseconds(10) };
+
+        var result = new LoadPhase(workload, profile).Run(TestContext.Current.CancellationToken);
+        release.Set();
+
+        Assert.Equal(1, result.AbandonedWorkers);
+        Assert.False(SpinWait.SpinUntil(() => Volatile.Read(ref calls) > 1, TimeSpan.FromMilliseconds(500)), "The abandoned worker went on calling.");
     }
 
     [Fact]
@@ -104,6 +162,10 @@ public class OpenModelTests
     [InlineData(double.NaN)]
     public void A_rate_is_positive_and_at_most_the_maximum(double perSecond) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new ArrivalRate(perSecond));
+
+    [Fact]
+    public void The_highest_rate_is_allowed() =>
+        Assert.Equal(ArrivalRate.MaxPerSecond, new ArrivalRate(ArrivalRate.MaxPerSecond).PerSecond);
 
     [Fact]
     public void A_queue_limit_is_not_negative() =>
