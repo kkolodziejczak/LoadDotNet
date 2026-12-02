@@ -11,8 +11,8 @@ public sealed class ErrorRatioLimit : LoadThreshold
     /// <param name="ratio">From 0 (no failed call allowed) to 1 (every call may fail).</param>
     public ErrorRatioLimit(double ratio)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(ratio);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(ratio, 1);
+        if (!(ratio is >= 0 and <= 1))
+            throw new ArgumentOutOfRangeException(nameof(ratio), ratio, "A ratio is from 0 to 1.");
         _ratio = ratio;
     }
 

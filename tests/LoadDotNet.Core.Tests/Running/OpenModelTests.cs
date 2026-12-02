@@ -101,6 +101,7 @@ public class OpenModelTests
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(ArrivalRate.MaxPerSecond + 1)]
+    [InlineData(double.NaN)]
     public void A_rate_is_positive_and_at_most_the_maximum(double perSecond) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new ArrivalRate(perSecond));
 

@@ -87,6 +87,7 @@ public class LoadThresholdTests
     [Theory]
     [InlineData(-0.1)]
     [InlineData(1.1)]
+    [InlineData(double.NaN)]
     public void A_dropped_ratio_limit_is_between_zero_and_one(double limit) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new DroppedRatioLimit(limit));
 
@@ -98,16 +99,21 @@ public class LoadThresholdTests
     [InlineData(0, 1)]
     [InlineData(100.1, 1)]
     [InlineData(99, 0)]
+    [InlineData(double.NaN, 1)]
     public void A_latency_limit_needs_a_percentile_in_range_and_a_positive_limit(double percentile, double limitMicroseconds) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new LatencyLimit(percentile, TimeSpan.FromMicroseconds(limitMicroseconds)));
 
-    [Fact]
-    public void A_throughput_floor_is_positive() =>
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ThroughputFloor(0));
+    [Theory]
+    [InlineData(0)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void A_throughput_floor_is_a_positive_number(double floor) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ThroughputFloor(floor));
 
     [Theory]
     [InlineData(-0.1)]
     [InlineData(1.1)]
+    [InlineData(double.NaN)]
     public void An_error_ratio_limit_is_between_zero_and_one(double limit) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new ErrorRatioLimit(limit));
 

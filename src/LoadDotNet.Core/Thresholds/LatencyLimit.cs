@@ -14,8 +14,8 @@ public sealed class LatencyLimit : LoadThreshold
     /// <param name="limit">Longer than zero.</param>
     public LatencyLimit(double percentile, TimeSpan limit)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(percentile);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(percentile, 100);
+        if (!(percentile is > 0 and <= 100))
+            throw new ArgumentOutOfRangeException(nameof(percentile), percentile, "A percentile is greater than 0 and at most 100.");
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(limit, TimeSpan.Zero);
         _percentile = percentile;
         _limit = limit;

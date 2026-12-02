@@ -15,8 +15,8 @@ public sealed record ArrivalRate
     /// <param name="perSecond">Calls per second; greater than 0 and at most <see cref="MaxPerSecond"/>.</param>
     public ArrivalRate(double perSecond)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(perSecond);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(perSecond, MaxPerSecond);
+        if (!(perSecond is > 0 and <= MaxPerSecond))
+            throw new ArgumentOutOfRangeException(nameof(perSecond), perSecond, "A rate is greater than 0 and at most MaxPerSecond.");
         PerSecond = perSecond;
     }
 

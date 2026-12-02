@@ -11,7 +11,8 @@ public sealed class ThroughputFloor : LoadThreshold
     /// <param name="operationsPerSecond">Greater than zero.</param>
     public ThroughputFloor(double operationsPerSecond)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(operationsPerSecond);
+        if (!(operationsPerSecond > 0 && double.IsFinite(operationsPerSecond)))
+            throw new ArgumentOutOfRangeException(nameof(operationsPerSecond), operationsPerSecond, "A floor is a number greater than zero.");
         _operationsPerSecond = operationsPerSecond;
     }
 

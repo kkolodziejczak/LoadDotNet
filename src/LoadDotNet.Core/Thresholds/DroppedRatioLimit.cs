@@ -14,8 +14,8 @@ public sealed class DroppedRatioLimit : LoadThreshold
     /// <param name="ratio">From 0 (no dropped arrival allowed) to 1 (any number may be dropped).</param>
     public DroppedRatioLimit(double ratio)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(ratio);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(ratio, 1);
+        if (!(ratio is >= 0 and <= 1))
+            throw new ArgumentOutOfRangeException(nameof(ratio), ratio, "A ratio is from 0 to 1.");
         _ratio = ratio;
     }
 

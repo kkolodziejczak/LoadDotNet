@@ -20,7 +20,11 @@ public static class LoadTests
 
     /// <inheritdoc cref="ExitCode(IEnumerable{Summary})"/>
     /// <param name="summary">What BenchmarkRunner returned.</param>
-    public static int ExitCode(Summary summary) => ExitCode([summary]);
+    public static int ExitCode(Summary summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+        return ExitCode([summary]);
+    }
 
     private static bool Failed(Summary summary) =>
         summary.HasCriticalValidationErrors || summary.Reports.Any(report => !report.Success);
