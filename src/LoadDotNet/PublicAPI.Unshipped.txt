@@ -25,6 +25,8 @@ LoadDotNet.LoadTestAttribute.MinOpsPerSecond.get -> double
 LoadDotNet.LoadTestAttribute.MinOpsPerSecond.set -> void
 LoadDotNet.LoadTestAttribute.Name.get -> string?
 LoadDotNet.LoadTestAttribute.Name.set -> void
+LoadDotNet.LoadTestAttribute.RampUpSeconds.get -> double
+LoadDotNet.LoadTestAttribute.RampUpSeconds.set -> void
 LoadDotNet.LoadTestAttribute.WarmupSeconds.get -> double
 LoadDotNet.LoadTestAttribute.WarmupSeconds.set -> void
 LoadDotNet.LoadTestAttribute.Workers.get -> int

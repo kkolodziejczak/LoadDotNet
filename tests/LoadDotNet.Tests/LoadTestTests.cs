@@ -8,7 +8,7 @@ public class LoadTestTests(BenchmarkRun run)
 {
     public static TheoryData<string> LoadedMethods =>
     [
-        "Sum", "UsesParamsAndSetup", "TakesArguments", "TakesASpan", "AwaitsTask", "CompletesSynchronously", "Call", "FailsLater",
+        "Sum", "UsesParamsAndSetup", "TakesArguments", "TakesASpan", "AwaitsTask", "CompletesSynchronously", "Call", "FailsLater", "Ramped",
     ];
 
     [Theory]
@@ -100,6 +100,15 @@ public class LoadTestTests(BenchmarkRun run)
     [Fact]
     public void A_load_job_is_named_after_its_workers_and_every_setting_changed_from_its_default() =>
         Assert.Equal("Load-2w-1s-0.2s-warmup", run.Load("Call").BenchmarkCase.Job.ResolvedId);
+
+    [Fact]
+    public void A_ramped_load_job_runs_and_its_name_shows_the_ramp_up()
+    {
+        var report = run.Load("Ramped");
+
+        Assert.True(report.Success, run.Log);
+        Assert.Equal("Load-4w-1s-0s-warmup-0.5s-ramp", report.BenchmarkCase.Job.ResolvedId);
+    }
 
     [Fact]
     public void A_load_test_where_every_call_fails_is_reported_as_failed_with_the_count()

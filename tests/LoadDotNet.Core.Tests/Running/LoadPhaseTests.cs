@@ -213,6 +213,52 @@ public class LoadPhaseTests
     }
 
     [Fact]
+    public void With_a_ramp_up_each_sync_worker_starts_at_its_share_of_the_ramp()
+    {
+        var turns = new RampTurns(_time);
+
+        RunRamped(new Workload.Sync(() => turns.Call(Environment.CurrentManagedThreadId)));
+
+        turns.AssertEachStartedOnTime();
+    }
+
+    [Fact]
+    public void With_a_ramp_up_each_async_worker_starts_at_its_share_of_the_ramp()
+    {
+        // Set outside any async method, the value flows back into the worker that made the call and stays with it.
+        var worker = new AsyncLocal<object?>();
+        var turns = new RampTurns(_time);
+
+        RunRamped(new Workload.Async(() =>
+        {
+            turns.Call(worker.Value ??= new object());
+            return ValueTask.CompletedTask;
+        }));
+
+        turns.AssertEachStartedOnTime();
+    }
+
+    [Fact]
+    public void Throughput_counts_only_the_calls_after_the_ramp_up()
+    {
+        // The first 5,000 calls take 200 µs (the ramp's 1 s), the next ones 100 µs: 10,000 calls in the steady second.
+        var costs = Enumerable.Repeat(TimeSpan.FromTicks(2_000), 5_000).Concat(Enumerable.Repeat(HundredMicroseconds, 10_000)).ToArray();
+        var profile = new LoadProfile(workers: 1, TimeSpan.FromSeconds(2)) { RampUp = TimeSpan.FromSeconds(1) };
+
+        var result = new LoadPhase(new Calls(_time).TakingInTurn(costs), profile, _time).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(15_000, result.Operations);
+        Assert.Equal(10_000, result.OperationsPerSecond(operationsPerInvoke: 1));
+    }
+
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(2)]
+    public void A_ramp_up_is_not_negative_and_ends_before_the_window(double seconds) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new LoadProfile(1, TimeSpan.FromSeconds(2)) { RampUp = TimeSpan.FromSeconds(seconds) });
+
+    [Fact]
     public void A_phase_runs_once()
     {
         var phase = new LoadPhase(new Calls(_time).Taking(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)), _time);
@@ -251,6 +297,39 @@ public class LoadPhaseTests
     private LoadPhaseResult Run(Workload workload, int workers = 1, double seconds = 1, CancellationToken? cancellationToken = null) =>
         new LoadPhase(workload, new LoadProfile(workers, TimeSpan.FromSeconds(seconds)), _time)
             .Run(cancellationToken ?? TestContext.Current.CancellationToken);
+
+    /// <summary>4 workers, a 1 s ramp-up in a 2 s window: a worker starts every 250 ms.</summary>
+    private void RunRamped(Workload workload) =>
+        new LoadPhase(workload, new LoadProfile(workers: 4, TimeSpan.FromSeconds(2)) { RampUp = TimeSpan.FromSeconds(1) }, _time)
+            .Run(TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// Records when each worker made its first call. Each call takes 100 µs, but before it moves the shared clock on it
+    /// waits until every worker that is due has started: otherwise the running workers could race the clock far past
+    /// a worker that is still waking up.
+    /// </summary>
+    private sealed class RampTurns(ManualTime time)
+    {
+        private const long Turn = 250_000_000;
+        private readonly ConcurrentDictionary<object, long> _starts = new();
+        private long _origin = -1;
+
+        public void Call(object worker)
+        {
+            var now = time.GetTimestamp();
+            if (_starts.TryAdd(worker, now)) Interlocked.CompareExchange(ref _origin, now, -1);
+            var due = Math.Min(4, ((now - Interlocked.Read(ref _origin)) / Turn) + 1);
+            SpinWait.SpinUntil(() => _starts.Count >= due, TimeSpan.FromSeconds(10));
+            time.Advance(HundredMicroseconds);
+        }
+
+        public void AssertEachStartedOnTime()
+        {
+            var starts = _starts.Values.Order().ToArray();
+            Assert.Equal(4, starts.Length);
+            Assert.All(starts.Select((start, worker) => start - starts[0] - (worker * Turn)), late => Assert.InRange(late, 0, 1_000_000));
+        }
+    }
 
     private sealed class CallCountAtWindowEdges(Calls calls) : ILoadPhaseObserver
     {

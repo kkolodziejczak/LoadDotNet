@@ -2,11 +2,14 @@ namespace LoadDotNet.Core.Tests.TestDoubles;
 
 /// <summary>
 /// A clock that only moves when a test moves it, typically from inside the workload ("this call takes 100 µs").
-/// Ticks are nanoseconds unless the test picks another rate. Like a real clock it does not start at zero.
-/// Timers stay real, so drain timeouts still end.
+/// Ticks are nanoseconds unless the test picks another rate. Like a real clock it does not start at zero. Its timers
+/// (Task.Delay with this provider) fire when the clock passes their due time; drain timeouts are not timers and stay
+/// real, so they still end.
 /// </summary>
 internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProvider
 {
+    private readonly Lock _timersLock = new();
+    private readonly List<ManualTimer> _timers = [];
     private long _now = 1_000_000_000_000;
     private long _reads;
     private long _failingRead = -1;
@@ -19,7 +22,62 @@ internal sealed class ManualTime(long ticksPerSecond = 1_000_000_000) : TimeProv
     public override long GetTimestamp() =>
         Interlocked.Increment(ref _reads) == _failingRead ? throw new ClockBrokeException() : Interlocked.Read(ref _now);
 
-    public void Advance(TimeSpan by) => Interlocked.Add(ref _now, by.Ticks * ticksPerSecond / TimeSpan.TicksPerSecond);
+    public void Advance(TimeSpan by)
+    {
+        var now = Interlocked.Add(ref _now, Ticks(by));
+        ManualTimer[] due;
+        lock (_timersLock)
+        {
+            due = _timers.Where(timer => timer.DueAt <= now).ToArray();
+            foreach (var timer in due) _timers.Remove(timer);
+        }
+        foreach (var timer in due) timer.Fire();
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = new ManualTimer(this, callback, state);
+        timer.Change(dueTime, period);
+        return timer;
+    }
+
+    private long Ticks(TimeSpan span) => span.Ticks * ticksPerSecond / TimeSpan.TicksPerSecond;
+
+    /// <summary>Fires once, on the thread pool like a real timer; periodic timers are not needed by any test.</summary>
+    private sealed class ManualTimer(ManualTime time, TimerCallback callback, object? state) : ITimer
+    {
+        public long DueAt { get; private set; }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            if (period != Timeout.InfiniteTimeSpan) throw new NotSupportedException("ManualTime has no periodic timers.");
+            Unschedule();
+            if (dueTime == Timeout.InfiniteTimeSpan) return true;
+            if (dueTime == TimeSpan.Zero)
+            {
+                Fire();
+                return true;
+            }
+            DueAt = Interlocked.Read(ref time._now) + time.Ticks(dueTime);
+            lock (time._timersLock) time._timers.Add(this);
+            return true;
+        }
+
+        public void Fire() => ThreadPool.UnsafeQueueUserWorkItem(_ => callback(state), null);
+
+        public void Dispose() => Unschedule();
+
+        public ValueTask DisposeAsync()
+        {
+            Unschedule();
+            return ValueTask.CompletedTask;
+        }
+
+        private void Unschedule()
+        {
+            lock (time._timersLock) time._timers.Remove(this);
+        }
+    }
 }
 
 internal sealed class ClockBrokeException : Exception;

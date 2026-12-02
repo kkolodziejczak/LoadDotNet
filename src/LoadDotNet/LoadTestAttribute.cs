@@ -53,6 +53,13 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
     /// </summary>
     public double DrainTimeoutSeconds { get; set; } = LoadTestSettings.Default.DrainTimeoutSeconds;
 
+    /// <summary>
+    /// Seconds at the start of the window over which the workers start one after another, evenly spaced, instead of
+    /// all at once. Latency and errors count the ramp-up; Ops/s and <see cref="MinOpsPerSecond"/> count only the time
+    /// after it. The warmup runs at full load. From 0, the default, to less than <see cref="DurationSeconds"/>.
+    /// </summary>
+    public double RampUpSeconds { get; set; }
+
     /// <summary>Fails the case when the median latency of the successful calls exceeds this many milliseconds. 0, the default, sets no limit.</summary>
     public double MaxP50Milliseconds { get; set; }
 
@@ -66,8 +73,8 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
     public double MaxLatencyMilliseconds { get; set; }
 
     /// <summary>
-    /// Fails the case when fewer operations per second than this ran across all workers, failed calls included.
-    /// 0, the default, sets no limit.
+    /// Fails the case when fewer operations per second than this ran across all workers after the ramp-up, failed
+    /// calls included. 0, the default, sets no limit.
     /// </summary>
     public double MinOpsPerSecond { get; set; }
 
@@ -110,6 +117,7 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
         DurationSeconds = DurationSeconds,
         WarmupSeconds = WarmupSeconds,
         DrainTimeoutSeconds = DrainTimeoutSeconds,
+        RampUpSeconds = RampUpSeconds,
         MaxP50Milliseconds = MaxP50Milliseconds,
         MaxP90Milliseconds = MaxP90Milliseconds,
         MaxP99Milliseconds = MaxP99Milliseconds,

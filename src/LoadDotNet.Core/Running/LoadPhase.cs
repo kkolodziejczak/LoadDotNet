@@ -33,7 +33,8 @@ public sealed class LoadPhase
         _observer = observer ?? NoObserver.Instance;
         _nanosecondsPerTick = 1e9 / _time.TimestampFrequency;
         var seconds = (int)Math.Ceiling(profile.Duration.TotalSeconds);
-        _recorders = Enumerable.Range(0, profile.Workers).Select(_ => new WorkerRecorder(seconds, _time.TimestampFrequency)).ToArray();
+        var steadyFrom = Ticks(profile.RampUp);
+        _recorders = Enumerable.Range(0, profile.Workers).Select(_ => new WorkerRecorder(seconds, _time.TimestampFrequency, steadyFrom)).ToArray();
     }
 
     /// <summary>
@@ -57,8 +58,10 @@ public sealed class LoadPhase
 
         var elapsed = _time.GetElapsedTime(gate.Window.Start);
         var finished = _recorders.Where((_, index) => workers[index].IsCompletedSuccessfully).ToArray();
-        return LoadPhaseResult.Merge(finished, _profile.Workers - finished.Length, _profile.Duration, elapsed);
+        return LoadPhaseResult.Merge(finished, _profile.Workers - finished.Length, _profile, elapsed);
     }
+
+    private long Ticks(TimeSpan span) => (long)(span.TotalSeconds * _time.TimestampFrequency);
 
     /// <summary>Starts one worker per recorder. If one fails to start, those already started are sent home.</summary>
     private Task[] StartWorkers(StartGate gate, CancellationToken cancellationToken)
@@ -79,9 +82,14 @@ public sealed class LoadPhase
         // Stryker restore Statement,Block
     }
 
-    private Task StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken) => _workload.Match(
-        sync => StartDedicatedThread(index, () => CallBackToBack(sync.Call, recorder, gate, cancellationToken)),
-        async => Task.Run(() => CallBackToBackAsync(async.Call, recorder, gate, cancellationToken), CancellationToken.None));
+    /// <summary>Starts worker <paramref name="index"/>; its first call waits for its turn in the ramp-up.</summary>
+    private Task StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
+    {
+        var turn = Ticks(_profile.RampUp * index / _profile.Workers);
+        return _workload.Match(
+            sync => StartDedicatedThread(index, () => CallBackToBack(sync.Call, recorder, gate, turn, cancellationToken)),
+            async => Task.Run(() => CallBackToBackAsync(async.Call, recorder, gate, turn, cancellationToken), CancellationToken.None));
+    }
 
     private static Task StartDedicatedThread(int index, Action body)
     {
@@ -104,10 +112,11 @@ public sealed class LoadPhase
         }
     }
 
-    private void CallBackToBack(Action call, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
+    private void CallBackToBack(Action call, WorkerRecorder recorder, StartGate gate, long turn, CancellationToken cancellationToken)
     {
         if (!gate.Pass()) return;
         var window = gate.Window;
+        WaitUntil(window.Start + turn, cancellationToken).GetAwaiter().GetResult();
         while (!cancellationToken.IsCancellationRequested)
         {
             var started = _time.GetTimestamp();
@@ -117,10 +126,11 @@ public sealed class LoadPhase
         }
     }
 
-    private async Task CallBackToBackAsync(Func<ValueTask> call, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
+    private async Task CallBackToBackAsync(Func<ValueTask> call, WorkerRecorder recorder, StartGate gate, long turn, CancellationToken cancellationToken)
     {
         if (!await gate.PassAsync()) return;
         var window = gate.Window;
+        await WaitUntil(window.Start + turn, cancellationToken);
         while (!cancellationToken.IsCancellationRequested)
         {
             var started = _time.GetTimestamp();
@@ -138,6 +148,18 @@ public sealed class LoadPhase
             }
             Record(recorder, window, started, failed);
         }
+    }
+
+    /// <summary>
+    /// Waits on the clock's own timer until its time comes; returns at once when it has. Cancellation ends the wait
+    /// early without an exception: the worker's loop then sees the token and stops.
+    /// </summary>
+    private async Task WaitUntil(long timestamp, CancellationToken cancellationToken)
+    {
+        var remaining = timestamp - _time.GetTimestamp();
+        if (remaining <= 0) return;
+        await Task.Delay(TimeSpan.FromSeconds((double)remaining / _time.TimestampFrequency), _time, cancellationToken)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private static bool Failed(Action call)

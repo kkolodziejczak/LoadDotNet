@@ -63,6 +63,8 @@ LoadDotNet.Core.Running.LoadPhaseResult.Errors.get -> long
 LoadDotNet.Core.Running.LoadPhaseResult.LatencyNanoseconds.get -> LoadDotNet.Core.Recording.LatencyHistogram!
 LoadDotNet.Core.Running.LoadPhaseResult.Operations.get -> long
 LoadDotNet.Core.Running.LoadPhaseResult.OperationsPerSecond(long operationsPerInvoke) -> double
+LoadDotNet.Core.Running.LoadPhaseResult.RampUp.get -> System.TimeSpan
+LoadDotNet.Core.Running.LoadPhaseResult.SteadyOperations.get -> long
 LoadDotNet.Core.Running.LoadPhaseResult.Timeline.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.TimelineSecond>!
 LoadDotNet.Core.Running.LoadPhaseResult.Window.get -> System.TimeSpan
 LoadDotNet.Core.Running.LoadProfile
@@ -72,6 +74,8 @@ LoadDotNet.Core.Running.LoadProfile.DrainTimeout.init -> void
 LoadDotNet.Core.Running.LoadProfile.Duration.get -> System.TimeSpan
 LoadDotNet.Core.Running.LoadProfile.Equals(LoadDotNet.Core.Running.LoadProfile? other) -> bool
 LoadDotNet.Core.Running.LoadProfile.LoadProfile(int workers, System.TimeSpan duration) -> void
+LoadDotNet.Core.Running.LoadProfile.RampUp.get -> System.TimeSpan
+LoadDotNet.Core.Running.LoadProfile.RampUp.init -> void
 LoadDotNet.Core.Running.LoadProfile.Workers.get -> int
 LoadDotNet.Core.Thresholds.ErrorRatioLimit
 LoadDotNet.Core.Thresholds.ErrorRatioLimit.ErrorRatioLimit(double ratio) -> void
