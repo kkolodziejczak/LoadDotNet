@@ -10,7 +10,6 @@ namespace LoadDotNet.Core.Workers;
 public sealed class WorkerStates
 {
     private readonly WorkerState[] _states;
-    private readonly List<WorkerState> _abandoned = [];
 
     /// <summary>Creates the states of every worker, none of them set up yet.</summary>
     /// <param name="count">How many workers; at least 1.</param>
@@ -44,7 +43,7 @@ public sealed class WorkerStates
     private static async Task<string?> SetUpOne(WorkerState state, Workload setup)
     {
         state.MakeCurrent();
-        string? thrown = null;
+        Exception? thrown = null;
         try
         {
             // Stryker disable once Boolean : setups run on the thread pool, which has no context to return to.
@@ -52,9 +51,9 @@ public sealed class WorkerStates
         }
         catch (Exception exception)
         {
-            thrown = ErrorTally.ReasonOf(exception);
+            thrown = exception;
         }
-        var failure = state.TakeFailure() ?? thrown;
+        var failure = state.FailureOf(thrown);
         state.IsSetUp = failure is null;
         return failure;
     }
@@ -71,21 +70,30 @@ public sealed class WorkerStates
     /// </summary>
     internal void Replace(int index)
     {
-        _abandoned.Add(_states[index]);
+        AnyAbandoned = true;
         _states[index] = new WorkerState(index);
     }
 
     /// <summary>
-    /// Disposes every value the workers keep that can be disposed, each one once however many workers keep it, and
-    /// forgets them all, so a second call disposes nothing. Call it when no worker is inside a call. Abandoned workers
-    /// are left alone, and so is any value one of them also keeps: their calls may still use it.
+    /// Whether a worker was abandoned inside a call. Its call may still run and use any value, its own or one it
+    /// reached another way, so from then on <see cref="DisposeValues"/> disposes nothing.
     /// </summary>
-    /// <exception cref="AggregateException">Some values threw while being disposed; every other value was disposed.</exception>
-    public void DisposeValues()
+    public bool AnyAbandoned { get; private set; }
+
+    /// <summary>
+    /// Disposes every value the workers keep that can be disposed, newest first, each one once however many workers
+    /// keep it (equal copies of a struct count as one), and forgets them all, so a second call disposes nothing. Call it
+    /// when no worker is inside a call. Once a worker was abandoned (<see cref="AnyAbandoned"/>), it disposes nothing.
+    /// A value that throws while being disposed keeps no other from being disposed.
+    /// </summary>
+    /// <returns>Why values failed to dispose, the most common reason first; empty when none did.</returns>
+    public IReadOnlyList<ErrorCount> DisposeValues()
     {
-        var inUse = _abandoned.SelectMany(state => state.Values).ToHashSet(ReferenceEqualityComparer.Instance);
-        var errors = new List<Exception>();
-        foreach (var value in _states.SelectMany(state => state.TakeValues()).Distinct(ReferenceEqualityComparer.Instance).Where(value => !inUse.Contains(value)))
+        if (AnyAbandoned) return [];
+        // Every value is taken before any is disposed: a value whose disposal disposes the values again finds none left.
+        var values = _states.SelectMany(state => state.TakeValues()).Reverse().Distinct(KeptValueEquality.Instance).ToArray();
+        var failures = new ErrorTally();
+        foreach (var value in values)
         {
             try
             {
@@ -93,10 +101,10 @@ public sealed class WorkerStates
             }
             catch (Exception exception)
             {
-                errors.Add(exception);
+                failures.Add(ErrorTally.ReasonOf(exception));
             }
         }
-        if (errors.Count > 0) throw new AggregateException("Disposing values that workers kept failed.", errors);
+        return ErrorTally.Merge([failures]);
     }
 
     private static void Dispose(object? value)

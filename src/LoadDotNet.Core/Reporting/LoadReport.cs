@@ -45,15 +45,28 @@ public sealed record LoadReport(int Version, IReadOnlyDictionary<string, double>
         .Select(definition => $"{definition.DisplayName} {Format(Metrics[definition.Id], definition.Unit)}"));
 
     /// <summary>
-    /// One line for a log: why calls failed, the most common reason first, with the errors not listed summed up
-    /// ("2,500 × TimeoutException: too slow; 12 × other reasons"). Null when no call failed.
+    /// One line for a log: why calls failed, as <see cref="DescribeReasons"/> lays it out. Null when no call failed.
     /// </summary>
     public string? DescribeErrors()
     {
         var errors = Metrics.TryGetValue(LoadMetrics.ErrorsId, out var count) ? (long)count : 0;
-        if (errors == 0) return null;
-        var unlisted = errors - ErrorReasons.Sum(reason => reason.Count);
-        return string.Join("; ", unlisted > 0 ? [.. ErrorReasons, new ErrorCount("other reasons", unlisted)] : ErrorReasons);
+        return errors == 0 ? null : DescribeReasons(ErrorReasons, errors);
+    }
+
+    /// <summary>
+    /// Why <paramref name="failures"/> things failed: the first <see cref="MaxErrorReasons"/> reasons, then the rest
+    /// summed up ("2,500 × TimeoutException: too slow; 12 × other reasons"). When the counts are lower bounds, the sum
+    /// is an upper one ("up to 12 × other reasons").
+    /// </summary>
+    /// <param name="reasons">The reasons, the most common first.</param>
+    /// <param name="failures">How many failed in all.</param>
+    public static string DescribeReasons(IReadOnlyList<ErrorCount> reasons, long failures)
+    {
+        var listed = reasons.Take(MaxErrorReasons).ToArray();
+        var unlisted = failures - listed.Sum(reason => reason.Count);
+        if (unlisted <= 0) return string.Join("; ", listed);
+        var upTo = listed.Any(reason => reason.AtLeast) ? "up to " : "";
+        return string.Create(CultureInfo.InvariantCulture, $"{string.Join("; ", listed)}; {upTo}{unlisted:N0} × other reasons");
     }
 
     private static string Format(double value, MetricUnit unit) =>
@@ -62,7 +75,10 @@ public sealed record LoadReport(int Version, IReadOnlyDictionary<string, double>
     /// <summary>The report as JSON.</summary>
     public string ToJson() => JsonSerializer.Serialize(this);
 
-    /// <summary>Reads a report written by <see cref="ToJson"/>. Never throws: anything unreadable returns false.</summary>
+    /// <summary>
+    /// Reads a report that <see cref="ToJson"/> of a build with the same <see cref="CurrentVersion"/> wrote. Never
+    /// throws: a report of another version, or anything unreadable, returns false.
+    /// </summary>
     public static bool TryParse(string? json, [NotNullWhen(true)] out LoadReport? report)
     {
         report = null;
@@ -70,9 +86,9 @@ public sealed record LoadReport(int Version, IReadOnlyDictionary<string, double>
         try
         {
             var parsed = JsonSerializer.Deserialize<LoadReport>(json);
-            if (parsed?.Metrics is null) return false;
-            // A version 1 report has no reasons; a null list reads the same.
-            report = parsed with { ErrorReasons = parsed.ErrorReasons ?? [] };
+            if (parsed is not { Version: CurrentVersion, Metrics: not null, ErrorReasons: not null }
+                || parsed.ErrorReasons.Any(reason => reason?.Reason is null)) return false;
+            report = parsed;
             return true;
         }
         catch (JsonException)

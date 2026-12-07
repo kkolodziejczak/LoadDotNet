@@ -8,7 +8,6 @@ using BenchmarkDotNet.Loggers;
 using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Running;
 using BenchmarkDotNet.Validators;
-using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Reporting;
 using LoadDotNet.Engine;
 using LoadDotNet.Transport;
@@ -24,7 +23,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
 {
     private readonly ConcurrentDictionary<BenchmarkCase, string> _pendingReports = new();
     private readonly ConcurrentDictionary<BenchmarkCase, LoadReport> _reports = new();
-    private readonly ConditionalWeakTable<BenchmarkCase, ErrorCount> _topErrors = new();
+    private readonly ConditionalWeakTable<BenchmarkCase, LoadReport> _taken = new();
 
     private LoadDiagnoser()
     {
@@ -62,11 +61,11 @@ internal sealed class LoadDiagnoser : IDiagnoser
     }
 
     /// <summary>
-    /// The most common reason a case's calls failed, for <see cref="TopErrorColumn"/>, failed cases included; null when
-    /// none failed or the case has no report. Kept as long as the case is, so a summary exported again after the run
-    /// still shows it.
+    /// The report a case's process wrote, for <see cref="TopErrorColumn"/>, failed cases included; null when the case
+    /// is not a load case or wrote none. Kept as long as the case is, so a summary exported again after the run still
+    /// shows it.
     /// </summary>
-    public ErrorCount? TopError(BenchmarkCase benchmarkCase) => _topErrors.TryGetValue(benchmarkCase, out var top) ? top : null;
+    public LoadReport? ReportOf(BenchmarkCase benchmarkCase) => _taken.TryGetValue(benchmarkCase, out var report) ? report : null;
 
     /// <summary>
     /// Called once the summary is printed: drops the reports of cases that failed and were never asked for results.
@@ -90,7 +89,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
     {
         if (!_pendingReports.TryRemove(benchmarkCase, out var path) || ProcessChannel.TakeReport(path) is not { } report) return;
         _reports[benchmarkCase] = report;
-        if (report.ErrorReasons is [var top, ..]) _topErrors.AddOrUpdate(benchmarkCase, top);
+        _taken.AddOrUpdate(benchmarkCase, report);
     }
 
     private static bool IsLoadCase(BenchmarkCase benchmarkCase) => LoadEngineFactory.SettingsOf(benchmarkCase.Job) is not null;

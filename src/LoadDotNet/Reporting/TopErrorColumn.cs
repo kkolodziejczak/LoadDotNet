@@ -1,13 +1,15 @@
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Running;
+using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Reporting;
 
 namespace LoadDotNet.Reporting;
 
 /// <summary>
 /// The most common reason calls of a load case failed, after its metric columns. Shown only when a case in the summary
-/// had errors; the log lists the other reasons.
+/// had errors; the log lists the other reasons. A row without a load report, a micro-benchmark's or a case that ended
+/// before it measured, shows NA, and a case whose calls all succeeded shows "-".
 /// </summary>
 internal sealed class TopErrorColumn : IColumn
 {
@@ -35,14 +37,22 @@ internal sealed class TopErrorColumn : IColumn
 
     public UnitType UnitType => UnitType.Dimensionless;
 
-    public bool IsAvailable(Summary summary) => summary.BenchmarksCases.Any(benchmarkCase => LoadDiagnoser.Instance.TopError(benchmarkCase) is not null);
+    public bool IsAvailable(Summary summary) => summary.BenchmarksCases.Any(benchmarkCase => TopError(benchmarkCase) is not null);
 
-    public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) => LoadDiagnoser.Instance.TopError(benchmarkCase) is null;
+    public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) => TopError(benchmarkCase) is null;
 
     public string GetValue(Summary summary, BenchmarkCase benchmarkCase) => GetValue(summary, benchmarkCase, SummaryStyle.Default);
 
     public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style) =>
-        LoadDiagnoser.Instance.TopError(benchmarkCase)?.ToString() is { } top ? Shorten(top) : "-";
+        LoadDiagnoser.Instance.ReportOf(benchmarkCase) switch
+        {
+            null => "NA",
+            { ErrorReasons: [var top, ..] } => Shorten(top.ToString().Replace('|', '¦')),
+            _ => "-",
+        };
+
+    private static ErrorCount? TopError(BenchmarkCase benchmarkCase) =>
+        LoadDiagnoser.Instance.ReportOf(benchmarkCase)?.ErrorReasons is [var top, ..] ? top : null;
 
     /// <summary>A text too long ends in "…", never in half a character.</summary>
     private static string Shorten(string text)

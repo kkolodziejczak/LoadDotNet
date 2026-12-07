@@ -22,6 +22,21 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 
 ## Next: the rest of G1
 
+### Slice 3 follow-ups (from the review of PR #1)
+
+- [ ] A failed call that returns between being recorded and leaving its call counts as abandoned (older than slice 3).
+- [ ] A `WindowOpening` observer that throws leaves the workers waiting at the start gate (older than slice 3).
+- [ ] A lost or unreadable report file is dropped without a message, and a report file that cannot be written loses the
+      result (older than slice 3).
+- [ ] `[GlobalCleanup]` is skipped after any phase that threw, even when no worker can still be in a call.
+- [ ] Core API edges: a `LoadPhase` made without worker states never disposes their values; a setup run again after a
+      failure replaces the failed attempt's values without disposing them; `DisposeValues` leaves workers marked set up.
+- [ ] A `new` method that hides a `[WorkerSetup]` method is ignored, and the base method runs.
+- [ ] Reasons: exception types with the same name in other namespaces count as one; two long reasons with the same
+      200-character start count as one; a reason called "other reasons" reads like the sum; the surrogate-safe cut
+      is written twice (Core and the column).
+- [ ] Disposing kept values has no time limit, like `[WorkerSetup]`.
+
 ### Slice 4: load over time
 
 - [ ] A load shape in `LoadProfile`: a list of stages, each a rate or a worker count over time. Today it holds one
@@ -102,7 +117,12 @@ Until then, one benchmark method can pick a visit at random, but its numbers are
 - Reasons for errors: the five most common in the log, the first in a `Top error` summary column.
 - `[WorkerSetup]` has no time limit, like BenchmarkDotNet's `[GlobalSetup]`: a setup that never finishes hangs the
   run.
-- No backward compatibility while in alpha (see [AGENTS.md](AGENTS.md#compatibility)).
+- No backward compatibility while in alpha (see [AGENTS.md](AGENTS.md#compatibility)). A report reader accepts only
+  its own format version.
+- Once a worker is abandoned in a call, no kept value is disposed: the stuck call may use any of them, even one it
+  reached without a `WorkerLocal`, so no snapshot can tell which are safe.
+- Kept values are disposed once each: the same object, or equal copies of a struct.
+- Reason counts stay bounded (64 per worker); once a worker sees more, the counts are shown as lower bounds (`≥`).
 
 - The version is BenchmarkDotNet's: 0.15.8 depends on exactly 0.15.8, and our own fixes add a fourth number.
 - .NET 10 only, out of process only, no dependency besides BenchmarkDotNet, and our own latency histogram.

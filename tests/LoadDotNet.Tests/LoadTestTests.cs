@@ -158,6 +158,10 @@ public class LoadTestTests(BenchmarkRun run)
         Assert.Equal("-", run.TopError("Sum"));
 
     [Fact]
+    public void A_micro_benchmark_row_shows_that_top_error_does_not_apply() =>
+        Assert.Equal("NA", run.TopError(run.Micro("Sum")));
+
+    [Fact]
     public void A_call_that_fails_itself_counts_as_an_error_with_its_reason()
     {
         var metrics = run.Load("AnswersWithAnErrorStatus").Metrics;
