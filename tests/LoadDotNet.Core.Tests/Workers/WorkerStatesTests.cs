@@ -57,10 +57,21 @@ public class WorkerStatesTests
         var setup = new Workload.Sync(() => Interlocked.Increment(ref setups));
         var counted = new ConcurrentDictionary<int, int>();
 
+        var firstPhase = new FirstCalls(3);
+        var secondPhase = new FirstCalls(3);
+
         workers.SetUp(setup);
-        Run(Calling(state => state.SetValue(_key, Count(state) + 1)), workers);
+        Run(Calling(state =>
+        {
+            state.SetValue(_key, Count(state) + 1);
+            firstPhase.Arrive(state);
+        }), workers);
         workers.SetUp(setup);
-        Run(Calling(state => counted.TryAdd(state.Index, Count(state))), workers);
+        Run(Calling(state =>
+        {
+            counted.TryAdd(state.Index, Count(state));
+            secondPhase.Arrive(state);
+        }), workers);
 
         Assert.Equal(3, setups);
         Assert.Equal([0, 1, 2], counted.Keys.Order());
