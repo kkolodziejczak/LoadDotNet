@@ -84,8 +84,11 @@ public sealed class WorkerState
     /// <summary>Makes this the state of the code that runs from here on, until the calling method returns.</summary>
     internal void MakeCurrent() => CurrentState.Value = this;
 
-    /// <summary>The reason the call that just returned gave for failing, or null; the next call starts without one.</summary>
-    internal string? TakeFailure() => Interlocked.Exchange(ref _failure, null);
+    /// <summary>
+    /// The reason the call that just returned gave for failing, or null; the next call starts without one. Runs after
+    /// every call, so a call that gave no reason costs one read.
+    /// </summary>
+    internal string? TakeFailure() => Volatile.Read(ref _failure) is null ? null : Interlocked.Exchange(ref _failure, null);
 
     /// <summary>Every value kept, and forgets them.</summary>
     internal IEnumerable<object?> TakeValues() => Interlocked.Exchange(ref _values, []).Select(entry => entry.Box.Value);

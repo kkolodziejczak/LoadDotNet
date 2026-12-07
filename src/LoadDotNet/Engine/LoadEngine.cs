@@ -91,11 +91,16 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     /// </summary>
     internal static bool CanRun(EngineParameters parameters, [NotNullWhen(true)] out LoadTestSettings? settings, [NotNullWhen(false)] out string? problem)
     {
-        problem = ProcessChannel.TryReadSettings(out settings, out var unreadable) ? null : unreadable;
-        problem ??= settings!.Problems().FirstOrDefault();
-        if (IterationHooks.AreUsedBy(parameters)) problem ??= $"this benchmark {IterationHooks.Problem}";
-        problem ??= WorkerSetupMethod.Problems(parameters.WorkloadActionNoUnroll.Target!.GetType()).Select(setup => $"this benchmark {setup}").FirstOrDefault();
+        problem = !ProcessChannel.TryReadSettings(out settings, out var unreadable) ? unreadable
+            : settings.Problems().FirstOrDefault() ?? BenchmarkProblem(parameters);
         return problem is null;
+    }
+
+    /// <summary>Why the benchmark's own code cannot run under load, in its own terms; null when it can.</summary>
+    private static string? BenchmarkProblem(EngineParameters parameters)
+    {
+        var problems = IterationHooks.AreUsedBy(parameters) ? [IterationHooks.Problem] : WorkerSetupMethod.Problems(parameters.WorkloadActionNoUnroll.Target!.GetType());
+        return problems.Select(problem => $"this benchmark {problem}").FirstOrDefault();
     }
 
     /// <summary>
