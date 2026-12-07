@@ -1,3 +1,4 @@
+using System.Globalization;
 using LoadDotNet.Core.Running;
 using LoadDotNet.Core.Tests.TestDoubles;
 using LoadDotNet.Core.Thresholds;
@@ -214,7 +215,7 @@ public class LoadThresholdTests
 
         var violation = new DroppedRatioLimit(0).Check(result, 1);
 
-        Assert.Contains($"({(double)result.Dropped!.Value / 1_000:0.##%})", violation, StringComparison.Ordinal);
+        Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"({(double)result.Dropped!.Value / 1_000:0.##%})"), violation, StringComparison.Ordinal);
     }
 
     /// <summary>1,000 arrivals in a second for one worker whose calls take 2 ms: about half are dropped.</summary>
