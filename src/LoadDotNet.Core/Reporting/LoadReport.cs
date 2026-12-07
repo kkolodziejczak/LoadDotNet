@@ -15,8 +15,11 @@ namespace LoadDotNet.Core.Reporting;
 /// <param name="Metrics">Value of each metric by <see cref="MetricDefinition.Id"/>.</param>
 public sealed record LoadReport(int Version, IReadOnlyDictionary<string, double> Metrics)
 {
-    /// <summary>The format version this build writes. Version 2 added <see cref="ErrorReasons"/>.</summary>
-    public const int CurrentVersion = 2;
+    /// <summary>
+    /// The format version this build writes. Version 2 added <see cref="ErrorReasons"/>; version 3, counts that are lower
+    /// bounds (<see cref="ErrorCount.AtLeast"/>).
+    /// </summary>
+    public const int CurrentVersion = 3;
 
     /// <summary>How many reasons for errors a report keeps.</summary>
     public const int MaxErrorReasons = 5;

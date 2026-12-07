@@ -30,8 +30,8 @@ internal sealed class ErrorTally
     private bool _replacedAny;
 
     /// <summary>
-    /// The reason of a call that threw: the exception's type and message. An exception whose message cannot be read
-    /// gives its type alone.
+    /// The reason of a call that threw: the exception's type and the start of its message, no more of it than a reason
+    /// reads. An exception whose message cannot be read gives its type alone.
     /// </summary>
     public static string ReasonOf(Exception exception)
     {
@@ -44,7 +44,7 @@ internal sealed class ErrorTally
         {
             return exception.GetType().Name;
         }
-        return $"{exception.GetType().Name}: {message}";
+        return string.Concat(exception.GetType().Name, ": ", message.AsSpan(0, Math.Min(message.Length, MaxReadLength)));
     }
 
     public void Add(string reason)
@@ -76,14 +76,23 @@ internal sealed class ErrorTally
     public static IReadOnlyList<ErrorCount> Merge(IReadOnlyCollection<ErrorTally> tallies)
     {
         var atLeast = tallies.Any(tally => tally._replacedAny);
-        return tallies
+        return MostCommonFirst(tallies
             .SelectMany(tally => tally._held)
             .GroupBy(held => held.Key, held => held.Value.Count, StringComparer.Ordinal)
-            .Select(reason => new ErrorCount(reason.Key, reason.Sum(), atLeast))
-            .OrderByDescending(count => count.Count)
-            .ThenBy(count => count.Reason, StringComparer.Ordinal)
-            .ToArray();
+            .Select(reason => new ErrorCount(reason.Key, reason.Sum(), atLeast)));
     }
+
+    /// <summary>
+    /// Every reason counted exactly, the most common first, laid out as <see cref="Add"/> lays it out. For failures there
+    /// are only a few of, one per worker or per value, such as failed setups; a tally bounds the many failed calls.
+    /// </summary>
+    public static IReadOnlyList<ErrorCount> Count(IEnumerable<string> reasons) =>
+        MostCommonFirst(reasons
+            .GroupBy(OneLine, StringComparer.Ordinal)
+            .Select(reason => new ErrorCount(reason.Key, reason.LongCount())));
+
+    private static ErrorCount[] MostCommonFirst(IEnumerable<ErrorCount> counts) =>
+        [.. counts.OrderByDescending(count => count.Count).ThenBy(count => count.Reason, StringComparer.Ordinal)];
 
     /// <summary>
     /// The reason on one line: runs of white space and control characters become one space, and a reason longer than

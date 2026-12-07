@@ -164,11 +164,13 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         var window = new MeasuredWindow(Host);
         if (Run(load, load.Settings.MeasuredProfile(), window) is not { } result) return NoResults;
 
-        // Logged and handed to the host before the checks, so a failed case still shows why its calls failed.
+        // Logged before the checks and handed to the host after them, so a failed case still shows why its calls failed,
+        // and a report that cannot be written still leaves the verdict in the log.
         var report = LoadReport.From(result, OperationsPerInvoke);
         Log(report);
+        var failed = FailsTheCase(result, load.Settings);
         ProcessChannel.WriteReport(report);
-        return FailsTheCase(result, load.Settings) ? NoResults : Results(result, window);
+        return failed ? NoResults : Results(result, window);
     }
 
     /// <summary>Reports why the measured phase fails the case: a stuck worker, no call that succeeded, or a broken limit.</summary>

@@ -275,6 +275,61 @@ public class WorkerStatesTests
     }
 
     [Fact]
+    public void A_value_replaced_under_its_key_keeps_the_key_s_place_in_the_order()
+    {
+        var workers = new WorkerStates(1);
+        var (connection, session) = (new object(), new object());
+        var disposed = new List<string>();
+        workers.SetUp(new Workload.Sync(() =>
+        {
+            WorkerState.Current!.SetValue(connection, new Disposable(onDispose: () => disposed.Add("first connection")));
+            WorkerState.Current.SetValue(session, new Disposable(onDispose: () => disposed.Add("session")));
+            WorkerState.Current.SetValue(connection, new Disposable(onDispose: () => disposed.Add("second connection")));
+        }));
+
+        workers.DisposeValues();
+
+        Assert.Equal(["session", "second connection"], disposed);
+    }
+
+    [Fact]
+    public void A_struct_that_cannot_be_compared_is_reported_and_keeps_no_other_value_from_being_disposed()
+    {
+        var workers = new WorkerStates(1);
+        var own = new Disposable();
+        workers.SetUp(new Workload.Sync(() =>
+        {
+            WorkerState.Current!.SetValue(new object(), own);
+            WorkerState.Current.SetValue(new object(), new Unhashable());
+        }));
+
+        var failures = workers.DisposeValues();
+
+        Assert.Equal(1, own.Disposals);
+        Assert.Equal([new ErrorCount("InvalidOperationException: no hash", 1)], failures);
+    }
+
+    [Fact]
+    public void A_struct_that_is_not_disposable_is_never_compared()
+    {
+        var workers = new WorkerStates(2);
+        workers.SetUp(new Workload.Sync(() => WorkerState.Current!.SetValue(_key, new UnhashableValue())));
+
+        Assert.Empty(workers.DisposeValues());
+    }
+
+    [Fact]
+    public void Setups_that_fail_for_more_reasons_than_a_worker_holds_are_still_counted_exactly()
+    {
+        var workers = new WorkerStates(70);
+
+        var failures = workers.SetUp(new Workload.Sync(() => WorkerState.Current!.Fail($"refused {WorkerState.Current.Index}")));
+
+        Assert.Equal(70, failures.Count);
+        Assert.All(failures, failure => Assert.Equal(new ErrorCount(failure.Reason, 1), failure));
+    }
+
+    [Fact]
     public void A_setup_that_gave_a_reason_before_it_threw_is_reported_without_reading_the_exception()
     {
         var workers = new WorkerStates(1);
@@ -359,14 +414,36 @@ public class WorkerStatesTests
 
     private sealed class Disposable(bool fails = false, Action? onDispose = null) : IDisposable
     {
-        public int Disposals { get; private set; }
+        private int _disposals;
+
+        public int Disposals => Volatile.Read(ref _disposals);
 
         public void Dispose()
         {
-            Disposals++;
+            Interlocked.Increment(ref _disposals);
             onDispose?.Invoke();
             if (fails) throw new InvalidOperationException("dispose failed");
         }
+    }
+
+    /// <summary>A disposable struct whose equality cannot be computed.</summary>
+    private readonly struct Unhashable : IDisposable
+    {
+        public void Dispose()
+        {
+        }
+
+        public override bool Equals(object? obj) => throw new InvalidOperationException("no equality");
+
+        public override int GetHashCode() => throw new InvalidOperationException("no hash");
+    }
+
+    /// <summary>A plain struct, not disposable, whose equality cannot be computed.</summary>
+    private readonly struct UnhashableValue
+    {
+        public override bool Equals(object? obj) => throw new InvalidOperationException("no equality");
+
+        public override int GetHashCode() => throw new InvalidOperationException("no hash");
     }
 
     /// <summary>An object equal to any other with the same name and resource, as a record is.</summary>

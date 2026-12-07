@@ -137,7 +137,7 @@ public class LoadReportTests
     [Fact]
     public void A_reader_ignores_what_it_does_not_know()
     {
-        const string withUnknownParts = """{"Version":2,"Metrics":{"LoadDotNet.P50":5,"LoadDotNet.Future":1},"Timeline":[1,2]}""";
+        const string withUnknownParts = """{"Version":3,"Metrics":{"LoadDotNet.P50":5,"LoadDotNet.Future":1},"Timeline":[1,2]}""";
 
         Assert.True(LoadReport.TryParse(withUnknownParts, out var read));
         Assert.Equal(5, read.Metrics["LoadDotNet.P50"]);
@@ -177,6 +177,18 @@ public class LoadReportTests
     }
 
     [Fact]
+    public void Counts_that_are_lower_bounds_stay_lower_bounds_through_json()
+    {
+        var report = new LoadReport(LoadReport.CurrentVersion, new Dictionary<string, double> { ["LoadDotNet.Errors"] = 9 })
+        {
+            ErrorReasons = [new ErrorCount("HTTP 503", 7, AtLeast: true)],
+        };
+
+        Assert.True(LoadReport.TryParse(report.ToJson(), out var read));
+        Assert.Equal(report.ErrorReasons, read.ErrorReasons);
+    }
+
+    [Fact]
     public void The_reasons_survive_the_trip_through_json()
     {
         var report = LoadReport.From(FailingWith(reasons: 3), operationsPerInvoke: 1);
@@ -188,7 +200,7 @@ public class LoadReportTests
     [Fact]
     public void A_report_that_lists_no_reasons_reads_as_one_with_none()
     {
-        Assert.True(LoadReport.TryParse("""{"Version":2,"Metrics":{"LoadDotNet.Errors":0}}""", out var read));
+        Assert.True(LoadReport.TryParse("""{"Version":3,"Metrics":{"LoadDotNet.Errors":0}}""", out var read));
         Assert.Empty(read.ErrorReasons);
     }
 
@@ -231,10 +243,11 @@ public class LoadReportTests
     [InlineData("{}")]
     [InlineData("""{"Metrics":{"LoadDotNet.P50":"fast"}}""")]
     [InlineData("""{"Version":1,"Metrics":{"LoadDotNet.Errors":0}}""")]
-    [InlineData("""{"Version":3,"Metrics":{"LoadDotNet.Errors":0}}""")]
-    [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":0},"ErrorReasons":null}""")]
-    [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[null]}""")]
-    [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[{"Count":1}]}""")]
+    [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":0}}""")]
+    [InlineData("""{"Version":4,"Metrics":{"LoadDotNet.Errors":0}}""")]
+    [InlineData("""{"Version":3,"Metrics":{"LoadDotNet.Errors":0},"ErrorReasons":null}""")]
+    [InlineData("""{"Version":3,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[null]}""")]
+    [InlineData("""{"Version":3,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[{"Count":1}]}""")]
     public void Unreadable_input_is_reported_not_thrown(string? json) =>
         Assert.False(LoadReport.TryParse(json, out _));
 

@@ -46,7 +46,9 @@ public class Shop
 - A setup that throws, or calls `Load.Fail`, fails the case. The log says why:
   `LoadDotNet: [WorkerSetup] failed, so the case has no result: 16 × HttpRequestException: Connection refused`.
 - When the case ends, before `[GlobalCleanup]`, LoadDotNet disposes every value still kept that is `IDisposable` or
-  `IAsyncDisposable`, the newest first, and once however many workers keep it; equal copies of a struct count as one.
+  `IAsyncDisposable`, once however many workers keep it; equal copies of a struct count as one. Each worker's values
+  go in the reverse of the order their `WorkerLocal` fields were first set, so a session built on a connection is
+  disposed before the connection.
   It does so when the case fails too. A value that throws is reported and fails the case; the others are still
   disposed. Do not keep a value there that something else still uses after that. A value you replace by setting
   `Value` again is no longer kept: dispose it yourself.
@@ -81,4 +83,5 @@ first reason a call gives is the one counted, even if the call then throws. Erro
 [Reading results](reading-results.md)).
 
 Outside a load job's worker, such as in a micro-benchmark job, `Load.Fail` throws an `InvalidOperationException` whose
-message starts with the reason, so the failure still shows.
+message starts with the reason, so the failure still shows. An empty reason throws an `ArgumentException`, inside a
+worker or not.

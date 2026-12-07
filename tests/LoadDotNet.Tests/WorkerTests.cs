@@ -91,6 +91,7 @@ public class WorkerTests(BenchmarkRun run)
         var report = run.Load("CallsAfterASlowLogin");
 
         Assert.True(report.Success, run.Log); // a 300 ms login, a 100 ms limit on p99
+        Assert.Contains("// SlowToSetUp: a worker logged in.", run.Log, StringComparison.Ordinal);
     }
 
     [Fact]
