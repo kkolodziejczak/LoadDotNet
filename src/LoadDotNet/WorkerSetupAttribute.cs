@@ -7,10 +7,10 @@ namespace LoadDotNet;
 /// it set up from the warmup into the measured phase. Micro-benchmark jobs do not run it.
 /// </summary>
 /// <remarks>
-/// A class has at most one. It must be public, not static and not generic, take no parameters, and return void, Task
-/// or ValueTask. A setup fails as a call does, by throwing or through <see cref="Load.Fail(string)"/>, and a failed
-/// setup fails the case. A worker stuck in a call past the drain timeout keeps its state; the next phase gets a new
-/// worker in its place, set up again.
+/// A class has at most one. It must be public, not static and not generic, take no parameters, and return Task,
+/// ValueTask or void; not async void, which cannot be waited for. A setup fails as a call does, by throwing or through
+/// <see cref="Load.Fail(string)"/>, and a failed setup fails the case. A worker stuck in a call past the drain timeout
+/// keeps its state; the next phase gets a new worker in its place, set up again.
 /// </remarks>
 /// <example>
 /// <code>

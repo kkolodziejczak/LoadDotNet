@@ -88,10 +88,20 @@ public sealed class WorkerState
     /// The reason the call that just returned gave for failing, or null; the next call starts without one. Runs after
     /// every call, so a call that gave no reason costs one read.
     /// </summary>
+    // Stryker disable once Conditional : always exchanging gives the same result; the read only spares calls that gave no reason the cost.
     internal string? TakeFailure() => Volatile.Read(ref _failure) is null ? null : Interlocked.Exchange(ref _failure, null);
 
-    /// <summary>Every value kept, and forgets them.</summary>
-    internal IEnumerable<object?> TakeValues() => Interlocked.Exchange(ref _values, []).Select(entry => entry.Box.Value);
+    /// <summary>Every value kept.</summary>
+    internal IEnumerable<object?> Values => Volatile.Read(ref _values).Select(entry => entry.Box.Value);
+
+    /// <summary>Every value kept, and forgets them. Under the lock that adds values, so none added meanwhile is lost.</summary>
+    internal object?[] TakeValues()
+    {
+        lock (_adding)
+        {
+            return [.. Interlocked.Exchange(ref _values, []).Select(entry => entry.Box.Value)];
+        }
+    }
 
     private sealed record Entry(object Key, IStrongBox Box);
 }

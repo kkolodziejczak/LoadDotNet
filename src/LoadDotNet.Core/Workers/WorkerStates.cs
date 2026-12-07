@@ -10,6 +10,7 @@ namespace LoadDotNet.Core.Workers;
 public sealed class WorkerStates
 {
     private readonly WorkerState[] _states;
+    private readonly List<WorkerState> _abandoned = [];
 
     /// <summary>Creates the states of every worker, none of them set up yet.</summary>
     /// <param name="count">How many workers; at least 1.</param>
@@ -46,6 +47,7 @@ public sealed class WorkerStates
         string? thrown = null;
         try
         {
+            // Stryker disable once Boolean : setups run on the thread pool, which has no context to return to.
             await setup.Match(sync => Call(sync.Call), async => async.Call()).ConfigureAwait(false);
         }
         catch (Exception exception)
@@ -67,18 +69,23 @@ public sealed class WorkerStates
     /// A worker abandoned inside a call keeps its state, which that call may still use; its place gets a new one, which
     /// the next <see cref="SetUp"/> sets up.
     /// </summary>
-    internal void Replace(int index) => _states[index] = new WorkerState(index);
+    internal void Replace(int index)
+    {
+        _abandoned.Add(_states[index]);
+        _states[index] = new WorkerState(index);
+    }
 
     /// <summary>
     /// Disposes every value the workers keep that can be disposed, each one once however many workers keep it, and
-    /// forgets them all, so a second call disposes nothing. Call it when no worker is inside a call. The states of
-    /// abandoned workers are left alone: their calls may still use them.
+    /// forgets them all, so a second call disposes nothing. Call it when no worker is inside a call. Abandoned workers
+    /// are left alone, and so is any value one of them also keeps: their calls may still use it.
     /// </summary>
     /// <exception cref="AggregateException">Some values threw while being disposed; every other value was disposed.</exception>
     public void DisposeValues()
     {
+        var inUse = _abandoned.SelectMany(state => state.Values).ToHashSet(ReferenceEqualityComparer.Instance);
         var errors = new List<Exception>();
-        foreach (var value in _states.SelectMany(state => state.TakeValues()).Distinct(ReferenceEqualityComparer.Instance))
+        foreach (var value in _states.SelectMany(state => state.TakeValues()).Distinct(ReferenceEqualityComparer.Instance).Where(value => !inUse.Contains(value)))
         {
             try
             {

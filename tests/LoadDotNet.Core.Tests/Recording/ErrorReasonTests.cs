@@ -1,6 +1,7 @@
 using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Running;
 using LoadDotNet.Core.Tests.TestDoubles;
+using LoadDotNet.Core.Workers;
 using LoadDotNet.Core.Workloads;
 
 namespace LoadDotNet.Core.Tests.Recording;
@@ -63,14 +64,93 @@ public class ErrorReasonTests
     }
 
     [Fact]
-    public void A_worker_lists_up_to_sixty_four_reasons_and_still_counts_the_rest()
+    public void A_worker_holds_up_to_sixty_four_reasons_and_still_counts_every_error()
     {
         var calls = 0L;
-        var result = Run(Throwing(() => new InvalidOperationException($"order {Interlocked.Increment(ref calls)}")));
+        var result = Run(Throwing(() => new InvalidOperationException($"order {++calls}")));
 
         Assert.Equal(64, result.ErrorReasons.Count);
         Assert.Equal(result.Operations, result.Errors);
-        Assert.True(result.Errors > 64);
+        Assert.Equal(64, result.ErrorReasons.Sum(reason => reason.Count));
+    }
+
+    [Fact]
+    public void A_reason_that_keeps_coming_is_listed_first_however_many_others_came_before_it()
+    {
+        var calls = 0L;
+        var result = Run(Throwing(() => new InvalidOperationException(++calls <= 100 ? $"order {calls}" : "busy")));
+
+        Assert.Equal(new ErrorCount("InvalidOperationException: busy", 9_900), result.ErrorReasons[0]);
+        Assert.Equal(10_000, result.Errors);
+    }
+
+    [Fact]
+    public void A_reason_that_comes_between_ever_new_ones_keeps_its_exact_count()
+    {
+        var calls = 0L;
+        var result = Run(Throwing(() => new InvalidOperationException(++calls % 2 == 0 ? "busy" : $"order {calls}")));
+
+        Assert.Equal(new ErrorCount("InvalidOperationException: busy", 5_000), result.ErrorReasons[0]);
+        Assert.True(result.ErrorReasons.Sum(reason => reason.Count) <= result.Errors);
+    }
+
+    [Fact]
+    public void Reasons_that_differ_only_in_white_space_are_counted_as_one()
+    {
+        var calls = 0L;
+        var result = Run(Throwing(() => new InvalidOperationException(++calls % 2 == 0 ? "service  busy" : "service\nbusy ")));
+
+        Assert.Equal([new ErrorCount("InvalidOperationException: service busy", 10_000)], result.ErrorReasons);
+    }
+
+    [Theory]
+    [InlineData(" leading")]
+    [InlineData("trailing ")]
+    [InlineData("tab\there")]
+    [InlineData("two  spaces")]
+    [InlineData("line\r\nbreak")]
+    public void A_given_reason_is_laid_out_on_one_line(string reason)
+    {
+        var result = Run(new Workload.Sync(() =>
+        {
+            _time.Advance(HundredMicroseconds);
+            WorkerState.Current!.Fail(reason);
+        }));
+
+        Assert.Equal(string.Join(' ', reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), Assert.Single(result.ErrorReasons).Reason);
+    }
+
+    [Fact]
+    public void A_reason_of_two_hundred_characters_is_kept_whole()
+    {
+        var reason = new string('x', 200);
+
+        var result = Run(new Workload.Sync(() =>
+        {
+            _time.Advance(HundredMicroseconds);
+            WorkerState.Current!.Fail(reason);
+        }));
+
+        Assert.Equal(reason, Assert.Single(result.ErrorReasons).Reason);
+    }
+
+    [Fact]
+    public void A_long_reason_is_never_cut_in_half_a_character()
+    {
+        const string prefix = "InvalidOperationException: ";
+        var beforeTheCut = new string('x', 198 - prefix.Length);
+
+        var result = Run(Throwing(() => new InvalidOperationException($"{beforeTheCut}😀{new string('y', 100)}")));
+
+        Assert.Equal($"{prefix}{beforeTheCut}…", Assert.Single(result.ErrorReasons).Reason);
+    }
+
+    [Fact]
+    public void An_exception_whose_message_cannot_be_read_is_reported_by_its_type()
+    {
+        var result = Run(Throwing(() => new UnreadableException()));
+
+        Assert.Equal([new ErrorCount(nameof(UnreadableException), 10_000)], result.ErrorReasons);
     }
 
     [Fact]
@@ -85,6 +165,11 @@ public class ErrorReasonTests
     public void A_count_reads_count_first()
     {
         Assert.Equal("2,500 × TimeoutException: too slow", new ErrorCount("TimeoutException: too slow", 2_500).ToString());
+    }
+
+    private sealed class UnreadableException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("no message");
     }
 
     /// <summary>Each call takes 100 µs, then throws what <paramref name="failure"/> returns, unless it returns null.</summary>

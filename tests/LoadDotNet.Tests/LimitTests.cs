@@ -24,6 +24,14 @@ public class LimitTests(BenchmarkRun run)
     }
 
     [Fact]
+    public void A_case_that_failed_for_its_errors_still_shows_why_in_the_summary() =>
+        Assert.Matches(@"^[\d,]+ × InvalidOperationException: Planned failure\.$", run.TopError("MostlyWorks"));
+
+    [Fact]
+    public void A_case_where_every_call_failed_shows_why_in_the_summary() =>
+        Assert.Matches(@"^[\d,]+ × InvalidOperationException: Connection refused\.$", run.TopError("Refused"));
+
+    [Fact]
     public void A_dropped_arrival_fails_an_open_model_case_by_default()
     {
         var report = run.Load("TakesFiveMilliseconds");
