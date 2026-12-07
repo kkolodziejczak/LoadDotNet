@@ -140,7 +140,7 @@ LoadDotNet.Core.Workloads.Workload.Workload(LoadDotNet.Core.Workloads.Workload! 
 abstract LoadDotNet.Core.Thresholds.LoadThreshold.Check(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> string?
 abstract LoadDotNet.Core.Workloads.Workload.<Clone>$() -> LoadDotNet.Core.Workloads.Workload!
 const LoadDotNet.Core.Reporting.LoadMetrics.ErrorsId = "LoadDotNet.Errors" -> string!
-const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 2 -> int
+const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 3 -> int
 const LoadDotNet.Core.Reporting.LoadReport.MaxErrorReasons = 5 -> int
 const LoadDotNet.Core.Running.ArrivalRate.MaxPerSecond = 10000000 -> double
 override LoadDotNet.Core.Recording.ErrorCount.Equals(object? obj) -> bool

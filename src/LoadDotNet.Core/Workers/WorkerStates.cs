@@ -10,6 +10,7 @@ namespace LoadDotNet.Core.Workers;
 public sealed class WorkerStates
 {
     private readonly WorkerState[] _states;
+    private readonly Lock _disposing = new();
 
     /// <summary>Creates the states of every worker, none of them set up yet.</summary>
     /// <param name="count">How many workers; at least 1.</param>
@@ -35,9 +36,7 @@ public sealed class WorkerStates
     {
         ArgumentNullException.ThrowIfNull(setup);
         var setups = _states.Where(state => !state.IsSetUp).Select(state => Task.Run(() => SetUpOne(state, setup))).ToArray();
-        var failures = new ErrorTally();
-        foreach (var failure in Task.WhenAll(setups).GetAwaiter().GetResult().OfType<string>()) failures.Add(failure);
-        return ErrorTally.Merge([failures]);
+        return ErrorTally.Count(Task.WhenAll(setups).GetAwaiter().GetResult().OfType<string>());
     }
 
     private static async Task<string?> SetUpOne(WorkerState state, Workload setup)
@@ -81,35 +80,47 @@ public sealed class WorkerStates
     public bool AnyAbandoned { get; private set; }
 
     /// <summary>
-    /// Disposes every value the workers keep that can be disposed, newest first, each one once however many workers
-    /// keep it (equal copies of a struct count as one), and forgets them all, so a second call disposes nothing. Call it
-    /// when no worker is inside a call. Once a worker was abandoned (<see cref="AnyAbandoned"/>), it disposes nothing.
-    /// A value that throws while being disposed keeps no other from being disposed.
+    /// Disposes every value the workers keep that is <see cref="IDisposable"/> or <see cref="IAsyncDisposable"/>, once
+    /// however many workers keep it (the same object, or equal copies of a struct), and forgets them all, so a second
+    /// call disposes nothing. Each worker's values go in the reverse of the order their keys were first kept, so a value
+    /// built on another goes first. Call it when no worker is inside a call. Once a worker was abandoned
+    /// (<see cref="AnyAbandoned"/>), it disposes nothing. A value that throws, while being compared or disposed, keeps
+    /// no other from being disposed.
     /// </summary>
     /// <returns>Why values failed to dispose, the most common reason first; empty when none did.</returns>
     public IReadOnlyList<ErrorCount> DisposeValues()
     {
         if (AnyAbandoned) return [];
-        // Every value is taken before any is disposed: a value whose disposal disposes the values again finds none left.
-        var values = _states.SelectMany(state => state.TakeValues()).Reverse().Distinct(KeptValueEquality.Instance).ToArray();
-        var failures = new ErrorTally();
-        foreach (var value in values)
+        var objects = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var structs = new HashSet<object>();
+        var failures = new List<string>();
+        foreach (var value in TakeDisposables())
         {
             try
             {
-                Dispose(value);
+                if ((value.GetType().IsValueType ? structs : objects).Add(value)) Dispose(value);
             }
             catch (Exception exception)
             {
                 failures.Add(ErrorTally.ReasonOf(exception));
             }
         }
-        return ErrorTally.Merge([failures]);
+        return ErrorTally.Count(failures);
     }
 
-    private static void Dispose(object? value)
+    /// <summary>
+    /// Takes every disposable value from every worker before any is disposed, under one lock: a value whose disposal
+    /// disposes the values again, or a second disposal at the same time, finds none left.
+    /// </summary>
+    private object[] TakeDisposables()
+    {
+        lock (_disposing)
+            return [.. _states.SelectMany(state => state.TakeValues().Reverse()).OfType<object>().Where(value => value is IDisposable or IAsyncDisposable)];
+    }
+
+    private static void Dispose(object value)
     {
         if (value is IAsyncDisposable asyncDisposable) asyncDisposable.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        else if (value is IDisposable disposable) disposable.Dispose();
+        else ((IDisposable)value).Dispose();
     }
 }

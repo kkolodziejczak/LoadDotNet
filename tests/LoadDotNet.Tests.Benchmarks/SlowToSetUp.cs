@@ -11,6 +11,7 @@ public class SlowToSetUp
     {
         using var never = new ManualResetEventSlim();
         never.Wait(TimeSpan.FromMilliseconds(300));
+        Console.WriteLine("// SlowToSetUp: a worker logged in.");
     }
 
     [Benchmark]

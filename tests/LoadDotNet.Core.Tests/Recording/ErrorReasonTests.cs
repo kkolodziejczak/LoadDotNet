@@ -217,23 +217,31 @@ public class ErrorReasonTests
         Assert.Equal("InvalidOperationException: red [31m bell end", Assert.Single(result.ErrorReasons).Reason);
     }
 
-    [Fact]
-    public void Recording_a_huge_reason_costs_no_more_than_the_part_that_is_kept()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Recording_a_huge_reason_costs_no_more_than_the_part_that_is_kept(bool thrown)
     {
         var huge = string.Concat(Enumerable.Repeat("word ", 20_000));
-        var lastEnded = -1L;
+        var exception = new InvalidOperationException(huge);
+        var lastStarted = -1L;
         var mostBetweenCalls = 0L;
+        var calls = 0;
 
-        // A sync worker runs on a thread of its own: what that thread allocates between two calls is the recording.
+        // A sync worker runs on a thread of its own: what that thread allocates from one call to the next is the call
+        // and its recording; the call itself, a prebuilt reason or exception, allocates next to nothing.
         new LoadPhase(new Workload.Sync(() =>
         {
             var started = GC.GetAllocatedBytesForCurrentThread();
-            if (lastEnded >= 0) mostBetweenCalls = Math.Max(mostBetweenCalls, started - lastEnded);
+            if (lastStarted >= 0) mostBetweenCalls = Math.Max(mostBetweenCalls, started - lastStarted);
+            lastStarted = started;
+            calls++;
             _time.Advance(HundredMicroseconds);
+            if (thrown) throw exception;
             WorkerState.Current!.Fail(huge);
-            lastEnded = GC.GetAllocatedBytesForCurrentThread();
         }), new LoadProfile(1, TimeSpan.FromMilliseconds(10)), _time).Run(TestContext.Current.CancellationToken);
 
+        Assert.True(calls > 2, $"{calls} calls");
         Assert.InRange(mostBetweenCalls, 0, 16 * 1024);
     }
 

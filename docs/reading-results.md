@@ -60,7 +60,7 @@ When calls failed, a second line lists why, the most common reason first. It sho
 // LoadDotNet: errors: 2,500 × TimeoutException: too slow; 12 × HttpRequestException: Connection refused
 ```
 
-Each worker keeps up to 64 different reasons, so messages that change with every call, such as ones that contain an id, cannot fill the memory. Errors past those are still counted in `Errors`, and the log line sums them up as `other reasons`. Once a worker saw more than 64, a reason that keeps coming back is still listed, but its count is a lower bound and the sum an upper one:
+Each worker keeps up to 64 different reasons, so messages that change with every call, such as ones that contain an id, cannot fill the memory. Errors past those are still counted in `Errors`, and the log line sums them up as `other reasons`. Once a worker saw more than 64, a reason that fails more than one call in 64 is still held, but every count is a lower bound and the sum an upper one, and the order may differ from the truth:
 
 ```text
 // LoadDotNet: errors: ≥ 2,480 × TimeoutException: too slow; up to 140 × other reasons
