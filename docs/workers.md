@@ -41,6 +41,8 @@ public class Shop
 - A class has at most one `[WorkerSetup]` method. It must be public, not static and not generic, take no parameters,
   and return `Task`, `ValueTask` or `void`; not `async void`, which cannot be waited for. Anything else is reported
   before the run, and the case fails.
+- Like `[GlobalSetup]`, a setup has no time limit: one that never finishes, such as a login that never answers, hangs
+  the run.
 - A setup that throws, or calls `Load.Fail`, fails the case. The log says why:
   `LoadDotNet: [WorkerSetup] failed, so the case has no result: 16 × HttpRequestException: Connection refused`.
 - When the case ends, before `[GlobalCleanup]`, LoadDotNet disposes every value still kept that is `IDisposable` or

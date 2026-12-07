@@ -100,6 +100,9 @@ Until then, one benchmark method can pick a visit at random, but its numbers are
   every measured window. A worker keeps its state from the warmup into the measured phase.
 - A call fails without throwing through `Load.Fail("reason")`.
 - Reasons for errors: the five most common in the log, the first in a `Top error` summary column.
+- `[WorkerSetup]` has no time limit, like BenchmarkDotNet's `[GlobalSetup]`: a setup that never finishes hangs the
+  run.
+- No backward compatibility while in alpha (see [AGENTS.md](AGENTS.md#compatibility)).
 
 - The version is BenchmarkDotNet's: 0.15.8 depends on exactly 0.15.8, and our own fixes add a fourth number.
 - .NET 10 only, out of process only, no dependency besides BenchmarkDotNet, and our own latency histogram.
