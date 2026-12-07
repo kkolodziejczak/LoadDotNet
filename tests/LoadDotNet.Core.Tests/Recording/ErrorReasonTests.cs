@@ -9,6 +9,7 @@ namespace LoadDotNet.Core.Tests.Recording;
 /// <summary>Why calls failed, as a phase result reports it.</summary>
 public class ErrorReasonTests
 {
+    private const int ErrorTallyHolds = 64;
     private static readonly TimeSpan HundredMicroseconds = TimeSpan.FromTicks(1_000);
     private readonly ManualTime _time = new();
 
@@ -173,12 +174,27 @@ public class ErrorReasonTests
     [Fact]
     public void One_worker_that_saw_more_reasons_than_it_holds_makes_every_count_a_lower_bound()
     {
-        var calls = 0L;
-        var result = Run(Throwing(() => WorkerState.Current!.Index == 0
-            ? new InvalidOperationException($"order {Interlocked.Increment(ref calls)}")
-            : new InvalidOperationException("steady")), workers: 2);
+        var reasonsGiven = 0;
+        using var moreThanHeld = new ManualResetEventSlim();
 
-        Assert.Contains(result.ErrorReasons, reason => reason.Reason == "InvalidOperationException: steady");
+        // Worker 0 gives 65 different reasons without moving the clock; worker 1 waits for them, then fills the window.
+        var result = Run(new Workload.Sync(() =>
+        {
+            var state = WorkerState.Current!;
+            if (state.Index == 0)
+            {
+                var given = ++reasonsGiven;
+                if (given == ErrorTallyHolds + 1) moreThanHeld.Set();
+                state.Fail(given <= ErrorTallyHolds + 1 ? $"order {given}" : "steady");
+                return;
+            }
+            moreThanHeld.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            _time.Advance(HundredMicroseconds);
+            state.Fail("steady");
+        }), workers: 2);
+
+        Assert.True(moreThanHeld.IsSet);
+        Assert.Contains(result.ErrorReasons, reason => reason.Reason == "steady");
         Assert.All(result.ErrorReasons, reason => Assert.True(reason.AtLeast));
     }
 
