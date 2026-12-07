@@ -24,9 +24,9 @@ LoadDotNet adds seven columns in this order, and an eighth, `Top error`, when ca
 | `p90` | 90th percentile latency of one successful call under load. |
 | `p99` | 99th percentile latency of one successful call under load. |
 | `Max` | Slowest successful call under load. |
-| `Errors` | Number of calls that threw. Failed calls are counted here and excluded from latency percentiles. |
+| `Errors` | Number of calls that failed: they threw, or called `Load.Fail("reason")`. Failed calls are counted here and excluded from latency percentiles. |
 | `Dropped` | Open model only: arrivals offered but never called, because every worker was busy and the queue was full, the pacer could not keep up, or the drain timeout ended the phase first. |
-| `Top error` | Shown only when a case in the summary had failed calls: the most common reason and how many calls failed for it, such as `2,500 × TimeoutException: too slow`. A reason is the exception's type and message. Long reasons are cut short; the log has the rest. |
+| `Top error` | Shown only when a case in the summary had failed calls: the most common reason and how many calls failed for it, such as `2,500 × TimeoutException: too slow`. A reason is the exception's type and message, or the text given to `Load.Fail`. Long reasons are cut short; the log has the rest. |
 
 ## `Mean` and `Ratio` under load
 

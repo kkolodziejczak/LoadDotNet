@@ -1,0 +1,32 @@
+using LoadDotNet.Core.Workers;
+
+namespace LoadDotNet;
+
+/// <summary>What a call under load can tell LoadDotNet about itself.</summary>
+public static class Load
+{
+    /// <summary>
+    /// Marks the call under load as failed without throwing, for an answer that is not an exception, such as an HTTP
+    /// error status. The call counts as an error with this reason and is not timed, as if it had thrown, but it runs on
+    /// to its end. The first reason a call gives is the one counted, even if it then throws.
+    /// </summary>
+    /// <param name="reason">Why the call failed, such as "HTTP 503"; not empty. The summary and the log group errors by it.</param>
+    /// <example>
+    /// <code>
+    /// [Benchmark]
+    /// public async Task GetOrder()
+    /// {
+    ///     using var response = await client.GetAsync("/orders/42");
+    ///     if (!response.IsSuccessStatusCode) Load.Fail($"HTTP {(int)response.StatusCode}");
+    /// }
+    /// </code>
+    /// </example>
+    /// <exception cref="InvalidOperationException">
+    /// Called outside a load test's worker, such as in a micro-benchmark job, where a failed call can only be reported by
+    /// throwing; the message starts with the reason.
+    /// </exception>
+    public static void Fail(string reason) =>
+        (WorkerState.Current ?? throw new InvalidOperationException(
+            $"{reason} (Load.Fail was called outside a load test's worker, where a failed call can only be reported by throwing.)"))
+        .Fail(reason);
+}

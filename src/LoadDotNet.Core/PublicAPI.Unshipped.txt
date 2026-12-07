@@ -110,6 +110,9 @@ LoadDotNet.Core.Thresholds.LatencyLimit.LatencyLimit(double percentile, System.T
 LoadDotNet.Core.Thresholds.LoadThreshold
 LoadDotNet.Core.Thresholds.ThroughputFloor
 LoadDotNet.Core.Thresholds.ThroughputFloor.ThroughputFloor(double operationsPerSecond) -> void
+LoadDotNet.Core.Workers.WorkerState
+LoadDotNet.Core.Workers.WorkerState.Fail(string! reason) -> void
+LoadDotNet.Core.Workers.WorkerState.Index.get -> int
 LoadDotNet.Core.Workloads.Workload
 LoadDotNet.Core.Workloads.Workload.Async
 LoadDotNet.Core.Workloads.Workload.Async.Async(System.Func<System.Threading.Tasks.ValueTask>! Call) -> void
@@ -178,6 +181,7 @@ static LoadDotNet.Core.Running.ArrivalRate.operator !=(LoadDotNet.Core.Running.A
 static LoadDotNet.Core.Running.ArrivalRate.operator ==(LoadDotNet.Core.Running.ArrivalRate? left, LoadDotNet.Core.Running.ArrivalRate? right) -> bool
 static LoadDotNet.Core.Running.LoadProfile.operator !=(LoadDotNet.Core.Running.LoadProfile? left, LoadDotNet.Core.Running.LoadProfile? right) -> bool
 static LoadDotNet.Core.Running.LoadProfile.operator ==(LoadDotNet.Core.Running.LoadProfile? left, LoadDotNet.Core.Running.LoadProfile? right) -> bool
+static LoadDotNet.Core.Workers.WorkerState.Current.get -> LoadDotNet.Core.Workers.WorkerState?
 static LoadDotNet.Core.Workloads.Workload.Async.operator !=(LoadDotNet.Core.Workloads.Workload.Async? left, LoadDotNet.Core.Workloads.Workload.Async? right) -> bool
 static LoadDotNet.Core.Workloads.Workload.Async.operator ==(LoadDotNet.Core.Workloads.Workload.Async? left, LoadDotNet.Core.Workloads.Workload.Async? right) -> bool
 static LoadDotNet.Core.Workloads.Workload.Sync.operator !=(LoadDotNet.Core.Workloads.Workload.Sync? left, LoadDotNet.Core.Workloads.Workload.Sync? right) -> bool

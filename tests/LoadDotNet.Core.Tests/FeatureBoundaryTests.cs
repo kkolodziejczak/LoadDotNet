@@ -6,8 +6,9 @@ namespace LoadDotNet.Core.Tests;
 public class FeatureBoundaryTests
 {
     [Theory]
-    [InlineData("Workloads", new[] { "Recording", "Running", "Reporting", "Thresholds" })]
-    [InlineData("Recording", new[] { "Workloads", "Running", "Reporting", "Thresholds" })]
+    [InlineData("Workloads", new[] { "Recording", "Running", "Reporting", "Thresholds", "Workers" })]
+    [InlineData("Recording", new[] { "Workloads", "Running", "Reporting", "Thresholds", "Workers" })]
+    [InlineData("Workers", new[] { "Running", "Reporting", "Thresholds" })]
     [InlineData("Running", new[] { "Reporting", "Thresholds" })]
     [InlineData("Reporting", new[] { "Thresholds" })]
     [InlineData("Thresholds", new[] { "Reporting" })]

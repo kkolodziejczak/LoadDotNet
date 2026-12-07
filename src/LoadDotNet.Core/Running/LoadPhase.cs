@@ -1,5 +1,6 @@
 using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Running.Arrivals;
+using LoadDotNet.Core.Workers;
 using LoadDotNet.Core.Workloads;
 
 namespace LoadDotNet.Core.Running;
@@ -112,7 +113,7 @@ public sealed class LoadPhase
 
     private Worker StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
     {
-        var worker = new Worker(recorder, _arrivals.CursorFor(index));
+        var worker = new Worker(recorder, _arrivals.CursorFor(index), new WorkerState(index));
         worker.Task = _workload.Match(
             sync => DedicatedThread.Start($"LoadDotNet worker {index}", ThreadPriority.Normal, () => CallInTurn(sync.Call, worker, gate, cancellationToken)),
             async => Task.Run(() => CallInTurnAsync(async.Call, worker, gate, cancellationToken), CancellationToken.None));
@@ -121,6 +122,7 @@ public sealed class LoadPhase
 
     private void CallInTurn(Action call, Worker worker, StartGate gate, CancellationToken cancellationToken)
     {
+        worker.State.MakeCurrent();
         // Stryker disable once Statement : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
         if (!gate.Pass()) return;
         var window = gate.Window;
@@ -147,6 +149,7 @@ public sealed class LoadPhase
 
     private async Task CallInTurnAsync(Func<ValueTask> call, Worker worker, StartGate gate, CancellationToken cancellationToken)
     {
+        worker.State.MakeCurrent();
         // Stryker disable once Statement : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
         if (!await gate.PassAsync()) return;
         var window = gate.Window;
@@ -161,7 +164,7 @@ public sealed class LoadPhase
                 continue;
             }
             if (!worker.TryEnter()) return;
-            string? failure = null;
+            string? thrown = null;
             try
             {
                 // Awaited here rather than in a helper: one state machine per worker, no allocation per call.
@@ -170,9 +173,9 @@ public sealed class LoadPhase
             }
             catch (Exception exception)
             {
-                failure = ErrorTally.ReasonOf(exception);
+                thrown = ErrorTally.ReasonOf(exception);
             }
-            Record(worker, window, failure);
+            Record(worker, window, thrown);
             worker.Leave();
         }
     }
@@ -182,13 +185,13 @@ public sealed class LoadPhase
     {
         // Stryker disable once Boolean : a closed worker that asks again is refused again, or told there are no more calls.
         if (!worker.TryEnter()) return false;
-        Record(worker, window, Failure(call));
+        Record(worker, window, Thrown(call));
         worker.Leave();
         return true;
     }
 
-    /// <summary>Makes the call; why it failed, or null when it succeeded.</summary>
-    private static string? Failure(Action call)
+    /// <summary>Makes the call; the reason of what it threw, or null when it threw nothing.</summary>
+    private static string? Thrown(Action call)
     {
         try
         {
@@ -201,11 +204,15 @@ public sealed class LoadPhase
         }
     }
 
-    /// <summary>Records the call that just returned: its second and its latency both count from when it was due.</summary>
-    private void Record(Worker worker, Window window, string? failure)
+    /// <summary>
+    /// Records the call that just returned: its second and its latency both count from when it was due. It failed when it
+    /// gave a reason through its worker's state, which counts first, or threw.
+    /// </summary>
+    private void Record(Worker worker, Window window, string? thrown)
     {
         var ended = _time.GetTimestamp();
         var due = worker.Cursor.Due;
+        var failure = worker.State.TakeFailure() ?? thrown;
         worker.Recorder.Record(due - window.Start, (long)((ended - due) * _nanosecondsPerTick), failure);
     }
 
@@ -244,12 +251,12 @@ public sealed class LoadPhase
         tasks.FirstOrDefault(task => task.IsFaulted || task.IsCanceled)?.GetAwaiter().GetResult();
 
     /// <summary>
-    /// What one worker owns: where its calls come from, what it saw, and how many calls it has admitted. That count and
+    /// What one worker owns: where its calls come from, what it saw, its state, and how many calls it has admitted. That count and
     /// whether it is in a call change together, by atomic exchange, so closing the worker and its next or current call
     /// have one order: either the call was admitted first, and the worker is abandoned, or it was closed first, and the
     /// call is refused.
     /// </summary>
-    private sealed class Worker(WorkerRecorder recorder, ArrivalCursor cursor)
+    private sealed class Worker(WorkerRecorder recorder, ArrivalCursor cursor, WorkerState state)
     {
         private const long BetweenCalls = 0;
         private const long InCall = 1;
@@ -262,6 +269,8 @@ public sealed class LoadPhase
         public WorkerRecorder Recorder => recorder;
 
         public ArrivalCursor Cursor => cursor;
+
+        public WorkerState State => state;
 
         public Task Task { get; set; } = Task.CompletedTask;
 

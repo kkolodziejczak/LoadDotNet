@@ -158,6 +158,24 @@ public class LoadTestTests(BenchmarkRun run)
         Assert.Equal("-", TopError("Sum"));
 
     [Fact]
+    public void A_call_that_fails_itself_counts_as_an_error_with_its_reason()
+    {
+        var metrics = run.Load("AnswersWithAnErrorStatus").Metrics;
+        var operations = Value(metrics, "OpsPerSecond") * 1; // the window is 1 s
+
+        Assert.InRange(Value(metrics, "Errors"), (operations / 2) - 1, (operations / 2) + 1);
+        Assert.Matches(@"^[\d,]+ × HTTP 503$", TopError("AnswersWithAnErrorStatus"));
+    }
+
+    [Fact]
+    public void Failing_a_call_outside_a_load_test_throws_with_the_reason()
+    {
+        var thrown = Assert.Throws<InvalidOperationException>(() => Load.Fail("HTTP 503"));
+
+        Assert.StartsWith("HTTP 503 (Load.Fail was called outside a load test's worker", thrown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_log_lists_why_calls_failed() =>
         Assert.Matches(@"// LoadDotNet: errors: [\d,]+ × InvalidOperationException: Planned failure\.", run.Log);
 
