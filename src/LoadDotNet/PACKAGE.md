@@ -44,6 +44,7 @@ Each load job adds `Ops/s`, `p50`, `p90`, `p99`, `Max`, `Errors`, (for the open 
 - [Documentation index](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/README.md)
 - [Load models](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/load-models.md)
 - [Settings reference](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/settings.md)
+- [Workers](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/workers.md)
 - [Limits and CI](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/limits-and-ci.md)
 - [Reading results](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/reading-results.md)
 - [Examples](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/examples.md)

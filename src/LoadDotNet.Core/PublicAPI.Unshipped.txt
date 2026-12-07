@@ -73,7 +73,7 @@ LoadDotNet.Core.Running.ILoadPhaseObserver
 LoadDotNet.Core.Running.ILoadPhaseObserver.WindowClosed() -> void
 LoadDotNet.Core.Running.ILoadPhaseObserver.WindowOpening() -> void
 LoadDotNet.Core.Running.LoadPhase
-LoadDotNet.Core.Running.LoadPhase.LoadPhase(LoadDotNet.Core.Workloads.Workload! workload, LoadDotNet.Core.Running.LoadProfile! profile, System.TimeProvider? time = null, LoadDotNet.Core.Running.ILoadPhaseObserver? observer = null) -> void
+LoadDotNet.Core.Running.LoadPhase.LoadPhase(LoadDotNet.Core.Workloads.Workload! workload, LoadDotNet.Core.Running.LoadProfile! profile, System.TimeProvider? time = null, LoadDotNet.Core.Running.ILoadPhaseObserver? observer = null, LoadDotNet.Core.Workers.WorkerStates? workers = null) -> void
 LoadDotNet.Core.Running.LoadPhase.Run(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> LoadDotNet.Core.Running.LoadPhaseResult!
 LoadDotNet.Core.Running.LoadPhaseResult
 LoadDotNet.Core.Running.LoadPhaseResult.AbandonedWorkers.get -> int
@@ -113,6 +113,13 @@ LoadDotNet.Core.Thresholds.ThroughputFloor.ThroughputFloor(double operationsPerS
 LoadDotNet.Core.Workers.WorkerState
 LoadDotNet.Core.Workers.WorkerState.Fail(string! reason) -> void
 LoadDotNet.Core.Workers.WorkerState.Index.get -> int
+LoadDotNet.Core.Workers.WorkerState.SetValue<T>(object! key, T value) -> void
+LoadDotNet.Core.Workers.WorkerState.TryGetValue<T>(object! key, out T value) -> bool
+LoadDotNet.Core.Workers.WorkerStates
+LoadDotNet.Core.Workers.WorkerStates.Count.get -> int
+LoadDotNet.Core.Workers.WorkerStates.DisposeValues() -> void
+LoadDotNet.Core.Workers.WorkerStates.SetUp(LoadDotNet.Core.Workloads.Workload! setup) -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.ErrorCount!>!
+LoadDotNet.Core.Workers.WorkerStates.WorkerStates(int count) -> void
 LoadDotNet.Core.Workloads.Workload
 LoadDotNet.Core.Workloads.Workload.Async
 LoadDotNet.Core.Workloads.Workload.Async.Async(System.Func<System.Threading.Tasks.ValueTask>! Call) -> void

@@ -39,6 +39,12 @@ LoadDotNet.LoadTestAttribute.WarmupSeconds.set -> void
 LoadDotNet.LoadTestAttribute.Workers.get -> int
 LoadDotNet.LoadTestAttribute.Workers.set -> void
 LoadDotNet.LoadTests
+LoadDotNet.WorkerLocal<T>
+LoadDotNet.WorkerLocal<T>.Value.get -> T
+LoadDotNet.WorkerLocal<T>.Value.set -> void
+LoadDotNet.WorkerLocal<T>.WorkerLocal() -> void
+LoadDotNet.WorkerSetupAttribute
+LoadDotNet.WorkerSetupAttribute.WorkerSetupAttribute() -> void
 override LoadDotNet.Engine.LoadEngineFactory.ToString() -> string!
 static LoadDotNet.Load.Fail(string! reason) -> void
 static LoadDotNet.LoadTests.ExitCode(BenchmarkDotNet.Reports.Summary! summary) -> int

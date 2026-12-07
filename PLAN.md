@@ -22,7 +22,7 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 
 ### Slice 3: users
 
-- [ ] State per worker: its own client, its own login.
+- [x] State per worker: its own client, its own login (`WorkerLocal<T>`, `[WorkerSetup]`).
 - [x] Mark a call as failed without throwing: `Load.Fail("reason")`.
 - [x] Reasons for errors in the report: the log lists the five most common, a `Top error` column shows the first.
 - [ ] A fuller HTTP sample.

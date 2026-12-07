@@ -6,7 +6,7 @@ LoadDotNet can turn a benchmark run into a pass/fail gate for CI. You set latenc
 
 Latency limits (`MaxP50Milliseconds`, `MaxP90Milliseconds`, `MaxP99Milliseconds`, `MaxLatencyMilliseconds`) and the throughput floor (`MinOpsPerSecond`) default to `0` (disabled). Three other checks are on by default.
 
-Any failed call fails the case (`MaxErrorRatio = 0`): one that throws, or one that reports an error answer with `Load.Fail("reason")` (see [Reading results](reading-results.md#load-columns)). If your target has an error budget, set `MaxErrorRatio` between `0` and `1`: `0.01` allows up to 1% failed calls, and `1` disables error failures.
+Any failed call fails the case (`MaxErrorRatio = 0`): one that throws, or one that reports an error answer with `Load.Fail("reason")` (see [Workers](workers.md#failing-a-call-without-throwing)). If your target has an error budget, set `MaxErrorRatio` between `0` and `1`: `0.01` allows up to 1% failed calls, and `1` disables error failures.
 
 In the open model, any dropped arrival fails the case (`MaxDroppedRatio = 0`) because it means the target rate was not actually offered. Raising `Workers` or `MaxQueue` is usually better than relaxing this, since it removes the bottleneck in the load generator. If you still want to tolerate drops, raise `MaxDroppedRatio` up to `1`.
 
