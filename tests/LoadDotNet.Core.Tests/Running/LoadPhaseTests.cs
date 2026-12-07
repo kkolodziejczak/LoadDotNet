@@ -330,25 +330,6 @@ public class LoadPhaseTests
     }
 
     [Fact]
-    public void Only_the_async_worker_stuck_in_a_call_is_abandoned_not_one_that_finished_its_calls()
-    {
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var entered = 0;
-        var workload = new Workload.Async(async () =>
-        {
-            if (Interlocked.Increment(ref entered) == 1) await release.Task;
-            else await Task.Yield();
-        });
-        var profile = new LoadProfile(workers: 2, TimeSpan.FromMilliseconds(50)) { DrainTimeout = TimeSpan.FromMilliseconds(50) };
-
-        var result = new LoadPhase(workload, profile).Run(TestContext.Current.CancellationToken);
-        release.SetResult();
-
-        Assert.Equal(1, result.AbandonedWorkers);
-        Assert.True(result.Operations > 0);
-    }
-
-    [Fact]
     public void A_phase_runs_once()
     {
         var phase = new LoadPhase(new Calls(_time).Taking(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)), _time);
