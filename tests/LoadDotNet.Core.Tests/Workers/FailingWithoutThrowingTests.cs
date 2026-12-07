@@ -79,9 +79,9 @@ public class FailingWithoutThrowingTests
         var states = new ConcurrentDictionary<WorkerState, int>();
         var firstCalls = new FirstCalls(3);
 
-        Run(new Workload.Async(async () =>
+        // Sync workers, on threads of their own: holding a first call then blocks no thread-pool thread that other tests need.
+        Run(new Workload.Sync(() =>
         {
-            await Task.Yield();
             var state = WorkerState.Current!;
             states[state] = state.Index;
             firstCalls.Arrive(state);
