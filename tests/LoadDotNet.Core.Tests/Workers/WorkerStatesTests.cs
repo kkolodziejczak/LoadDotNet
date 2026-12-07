@@ -117,9 +117,7 @@ public class WorkerStatesTests
         var stuckForAWhile = new Workload.Sync(() =>
         {
             seen.Add(WorkerState.Current!.TryGetValue<long>(_key, out var value) ? value : -1);
-            if (Interlocked.Increment(ref calls) > 1) return;
-            var end = TimeProvider.System.GetTimestamp() + (TimeProvider.System.TimestampFrequency * 120 / 1_000);
-            while (TimeProvider.System.GetTimestamp() < end) Thread.SpinWait(10);
+            if (Interlocked.Increment(ref calls) == 1) StayInTheCall();
         });
 
         workers.SetUp(setup);
@@ -249,16 +247,21 @@ public class WorkerStatesTests
     public void There_is_at_least_one_worker() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new WorkerStates(0));
 
-    /// <summary>The first call spins 120 ms of real time; the others return at once.</summary>
+    /// <summary>The first call stays 120 ms of real time; the others return at once.</summary>
     private static Workload.Sync StuckInItsFirstCall()
     {
         var calls = 0;
         return new Workload.Sync(() =>
         {
-            if (Interlocked.Increment(ref calls) > 1) return;
-            var end = TimeProvider.System.GetTimestamp() + (TimeProvider.System.TimestampFrequency * 120 / 1_000);
-            while (TimeProvider.System.GetTimestamp() < end) Thread.SpinWait(10);
+            if (Interlocked.Increment(ref calls) == 1) StayInTheCall();
         });
+    }
+
+    /// <summary>Blocks for 120 ms of real time without using the CPU, which tests running alongside need.</summary>
+    private static void StayInTheCall()
+    {
+        using var never = new ManualResetEventSlim();
+        never.Wait(TimeSpan.FromMilliseconds(120));
     }
 
     private int Count(WorkerState state) => state.TryGetValue<int>(_key, out var count) ? count : 0;
