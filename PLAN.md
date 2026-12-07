@@ -5,7 +5,7 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 
 | Group | Gives you | State |
 |---|---|---|
-| G1 | Measure one method or endpoint under load | slices 1 and 2 done, 3 in progress, 4 and 5 left |
+| G1 | Measure one method or endpoint under load | slices 1 to 3 done, 4 and 5 left |
 | G2 | Realistic traffic: a mix of user types, steps inside a visit | not started |
 | G3 | Observe and CI: HTTP metrics, OpenTelemetry, JUnit | not started |
 | G4 | Browser users (Playwright) | not started |
@@ -17,15 +17,10 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
   `0.15.8-alpha.1`.
 - G1 slice 2: open model (`TargetRps`), ramp-up, limits that fail a case, validation before the run,
   `LoadTests.ExitCode`, docs. On `master`, not on nuget.org yet.
+- G1 slice 3: state per worker (`WorkerLocal<T>`, `[WorkerSetup]`), `Load.Fail`, reasons for errors in the log and a
+  `Top error` column, the `SignedInUsers` HTTP sample, docs in `docs/workers.md`. On `feature/slice-3-users`.
 
 ## Next: the rest of G1
-
-### Slice 3: users
-
-- [x] State per worker: its own client, its own login (`WorkerLocal<T>`, `[WorkerSetup]`).
-- [x] Mark a call as failed without throwing: `Load.Fail("reason")`.
-- [x] Reasons for errors in the report: the log lists the five most common, a `Top error` column shows the first.
-- [ ] A fuller HTTP sample.
 
 ### Slice 4: load over time
 

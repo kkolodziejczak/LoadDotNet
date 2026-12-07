@@ -68,7 +68,7 @@ dotnet run -c Release
 - [Reading results](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/reading-results.md) walks through a real summary table, `Mean` and `Ratio` under load, `NA` vs `-`, `EngineFactory`, and the console log line.
 - [Examples](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/examples.md) has copyable recipes for closed headroom sweeps, rate-limited HTTP checks, CI smoke tests, error budgets, baselines, and sync vs async methods.
 
-Runnable samples are in [OrdersApi.cs](https://github.com/kkolodziejczak/LoadDotNet/blob/master/samples/LoadDotNet.Samples/OrdersApi.cs) and [Lookup.cs](https://github.com/kkolodziejczak/LoadDotNet/blob/master/samples/LoadDotNet.Samples/Lookup.cs).
+Runnable samples are in [OrdersApi.cs](https://github.com/kkolodziejczak/LoadDotNet/blob/master/samples/LoadDotNet.Samples/OrdersApi.cs), [SignedInUsers.cs](https://github.com/kkolodziejczak/LoadDotNet/blob/master/samples/LoadDotNet.Samples/SignedInUsers.cs) (each worker signs in once and reports error answers with `Load.Fail`), and [Lookup.cs](https://github.com/kkolodziejczak/LoadDotNet/blob/master/samples/LoadDotNet.Samples/Lookup.cs).
 
 ## Versioning
 
