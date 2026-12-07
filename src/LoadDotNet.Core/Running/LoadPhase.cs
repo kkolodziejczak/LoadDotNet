@@ -161,18 +161,18 @@ public sealed class LoadPhase
                 continue;
             }
             if (!worker.TryEnter()) return;
-            var failed = false;
+            string? failure = null;
             try
             {
                 // Awaited here rather than in a helper: one state machine per worker, no allocation per call.
                 // Workers run on the thread pool, which has no synchronization context to return to.
                 await call();
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                failed = true;
+                failure = ErrorTally.ReasonOf(exception);
             }
-            Record(worker, window, failed);
+            Record(worker, window, failure);
             worker.Leave();
         }
     }
@@ -182,31 +182,31 @@ public sealed class LoadPhase
     {
         // Stryker disable once Boolean : a closed worker that asks again is refused again, or told there are no more calls.
         if (!worker.TryEnter()) return false;
-        var failed = Failed(call);
-        Record(worker, window, failed);
+        Record(worker, window, Failure(call));
         worker.Leave();
         return true;
     }
 
-    private static bool Failed(Action call)
+    /// <summary>Makes the call; why it failed, or null when it succeeded.</summary>
+    private static string? Failure(Action call)
     {
         try
         {
             call();
-            return false;
+            return null;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            return true;
+            return ErrorTally.ReasonOf(exception);
         }
     }
 
     /// <summary>Records the call that just returned: its second and its latency both count from when it was due.</summary>
-    private void Record(Worker worker, Window window, bool failed)
+    private void Record(Worker worker, Window window, string? failure)
     {
         var ended = _time.GetTimestamp();
         var due = worker.Cursor.Due;
-        worker.Recorder.Record(due - window.Start, (long)((ended - due) * _nanosecondsPerTick), failed);
+        worker.Recorder.Record(due - window.Start, (long)((ended - due) * _nanosecondsPerTick), failure);
     }
 
     /// <summary>

@@ -23,6 +23,6 @@ public sealed class ErrorRatioLimit : LoadThreshold
         // The share as a division: rounded once, so 29 of 100 equals a limit of 0.29, and 1 of 1 exceeds 0.9999999999999999.
         if (result.Errors == 0 || (double)result.Errors / result.Operations <= _ratio) return null;
         return string.Create(CultureInfo.InvariantCulture,
-            $"{result.Errors:N0} of {result.Operations:N0} calls failed ({(double)result.Errors / result.Operations:0.##%}), above the limit of {_ratio:0.##%}.");
+            $"{result.Errors:N0} of {result.Operations:N0} calls failed ({(double)result.Errors / result.Operations:0.##%}), above the limit of {_ratio:0.##%}. Most often: {result.ErrorReasons[0]}");
     }
 }

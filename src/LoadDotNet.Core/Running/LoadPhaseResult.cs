@@ -5,8 +5,8 @@ namespace LoadDotNet.Core.Running;
 /// <summary>What a <see cref="LoadPhase"/> measured. Abandoned workers are left out.</summary>
 public sealed class LoadPhaseResult
 {
-    private LoadPhaseResult(TimeSpan window, TimeSpan rampUp, TimeSpan elapsed, int abandonedWorkers, long? offered, long? dropped, long errors, long steadyOperations,
-        LatencyHistogram latency, TimelineSecond[] timeline)
+    private LoadPhaseResult(TimeSpan window, TimeSpan rampUp, TimeSpan elapsed, int abandonedWorkers, long? offered, long? dropped, long errors,
+        IReadOnlyList<ErrorCount> errorReasons, long steadyOperations, LatencyHistogram latency, TimelineSecond[] timeline)
     {
         Offered = offered;
         Dropped = dropped;
@@ -16,6 +16,7 @@ public sealed class LoadPhaseResult
         Elapsed = elapsed;
         AbandonedWorkers = abandonedWorkers;
         Errors = errors;
+        ErrorReasons = errorReasons;
         LatencyNanoseconds = latency;
         Timeline = timeline;
         Operations = timeline.Sum(second => second.Operations);
@@ -54,6 +55,12 @@ public sealed class LoadPhaseResult
     /// <summary>Calls that failed. They are counted, not timed.</summary>
     public long Errors { get; }
 
+    /// <summary>
+    /// Why calls failed, the most common reason first. A worker counts up to 64 reasons; errors for reasons past
+    /// those are in <see cref="Errors"/> but not listed here.
+    /// </summary>
+    public IReadOnlyList<ErrorCount> ErrorReasons { get; }
+
     /// <summary>Latency of each successful call, in nanoseconds.</summary>
     public LatencyHistogram LatencyNanoseconds { get; }
 
@@ -71,7 +78,7 @@ public sealed class LoadPhaseResult
         var seconds = (int)Math.Ceiling(profile.Duration.TotalSeconds);
         var timeline = Enumerable.Range(0, seconds).Select(second => SumOfSecond(recorders, second)).ToArray();
         return new LoadPhaseResult(profile.Duration, profile.RampUp, elapsed, abandonedWorkers, offered, dropped, recorders.Sum(recorder => recorder.Errors),
-            recorders.Sum(recorder => recorder.SteadyOperations), latency, timeline);
+            ErrorTally.Merge(recorders.Select(recorder => recorder.ErrorReasons)), recorders.Sum(recorder => recorder.SteadyOperations), latency, timeline);
     }
 
     private static TimelineSecond SumOfSecond(WorkerRecorder[] recorders, int second) =>

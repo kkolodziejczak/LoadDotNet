@@ -7,6 +7,7 @@ using BenchmarkDotNet.Loggers;
 using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Running;
 using BenchmarkDotNet.Validators;
+using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Reporting;
 using LoadDotNet.Engine;
 using LoadDotNet.Transport;
@@ -22,6 +23,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
 {
     private readonly ConcurrentDictionary<BenchmarkCase, string> _pendingReports = new();
     private readonly ConcurrentDictionary<BenchmarkCase, LoadReport> _reports = new();
+    private readonly ConcurrentDictionary<BenchmarkCase, ErrorCount> _topErrors = new();
 
     private LoadDiagnoser()
     {
@@ -51,6 +53,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
     public IEnumerable<Metric> ProcessResults(DiagnoserResults results)
     {
         if (!_reports.TryRemove(results.BenchmarkCase, out var report)) return [];
+        if (report.ErrorReasons is [var top, ..]) _topErrors[results.BenchmarkCase] = top;
         return report.Metrics
             .Select(metric => (Descriptor: LoadMetricDescriptor.For(metric.Key), metric.Value))
             .Where(metric => metric.Descriptor is not null)
@@ -58,11 +61,21 @@ internal sealed class LoadDiagnoser : IDiagnoser
             .ToArray();
     }
 
-    /// <summary>Called once at the end of the run: drops the reports of cases that failed and were never asked for results.</summary>
+    /// <summary>
+    /// The most common reason a case's calls failed, for <see cref="TopErrorColumn"/>; null when none failed. Kept until
+    /// <see cref="DisplayResults"/>, which BenchmarkDotNet calls after it has built the summary table.
+    /// </summary>
+    public ErrorCount? TopError(BenchmarkCase benchmarkCase) => _topErrors.GetValueOrDefault(benchmarkCase);
+
+    /// <summary>
+    /// Called once the summary is printed: drops the reports of cases that failed and were never asked for results,
+    /// and the reasons the summary table has shown.
+    /// </summary>
     public void DisplayResults(ILogger logger)
     {
         _pendingReports.Clear();
         _reports.Clear();
+        _topErrors.Clear();
     }
 
     public IEnumerable<ValidationError> Validate(ValidationParameters validationParameters) =>

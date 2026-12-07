@@ -209,6 +209,14 @@ public class LoadThresholdTests
     }
 
     [Fact]
+    public void A_broken_error_limit_names_the_most_common_reason()
+    {
+        var violation = new ErrorRatioLimit(0.1).Check(Run(new Calls(_time).Failing(every: 4, HundredMicroseconds)), 1);
+
+        Assert.EndsWith("above the limit of 10%. Most often: 2,500 × InvalidOperationException: planned failure", violation, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_broken_dropped_limit_gives_the_share_of_dropped_arrivals()
     {
         var result = Overloaded();
