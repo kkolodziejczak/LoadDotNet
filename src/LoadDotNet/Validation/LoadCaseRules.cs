@@ -2,6 +2,7 @@ using BenchmarkDotNet.Environments;
 using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
 using BenchmarkDotNet.Validators;
+using LoadDotNet.Binding;
 using LoadDotNet.Configuration;
 using LoadDotNet.Engine;
 
@@ -22,6 +23,7 @@ internal static class LoadCaseRules
             "runs in more than one process (--launchCount, [ProcessCount] or launch-variance analysis); a load job runs in one."),
         (benchmarkCase, _) => Problem(benchmarkCase.Descriptor.IterationSetupMethod is not null || benchmarkCase.Descriptor.IterationCleanupMethod is not null,
             IterationHooks.Problem),
+        (benchmarkCase, _) => WorkerSetupMethod.Problems(benchmarkCase.Descriptor.Type),
         (_, settings) => settings.Problems().Select(problem => $"has a [LoadTest] setting out of range: {problem}"),
     ];
 

@@ -18,6 +18,7 @@ public sealed class LoadPhase
     private readonly LoadProfile _profile;
     private readonly TimeProvider _time;
     private readonly ILoadPhaseObserver _observer;
+    private readonly WorkerStates _workers;
     private readonly WorkerRecorder[] _recorders;
     private readonly ArrivalModel _arrivals;
     private readonly double _nanosecondsPerTick;
@@ -28,7 +29,11 @@ public sealed class LoadPhase
     /// <param name="profile">How many workers call it, how often, and for how long.</param>
     /// <param name="time">Source of the timestamps calls are measured with; <see cref="TimeProvider.System"/> when omitted.</param>
     /// <param name="observer">Told when the window opens and closes; nobody when omitted.</param>
-    public LoadPhase(Workload workload, LoadProfile profile, TimeProvider? time = null, ILoadPhaseObserver? observer = null)
+    /// <param name="workers">
+    /// The state of each worker, kept from an earlier phase and set up through <see cref="WorkerStates.SetUp"/>; as many as
+    /// <see cref="LoadProfile.Workers"/>. New states, none of them set up, when omitted.
+    /// </param>
+    public LoadPhase(Workload workload, LoadProfile profile, TimeProvider? time = null, ILoadPhaseObserver? observer = null, WorkerStates? workers = null)
     {
         ArgumentNullException.ThrowIfNull(workload);
         ArgumentNullException.ThrowIfNull(profile);
@@ -36,6 +41,9 @@ public sealed class LoadPhase
         _profile = profile;
         _time = time ?? TimeProvider.System;
         _observer = observer ?? NoObserver.Instance;
+        _workers = workers ?? new WorkerStates(profile.Workers);
+        if (_workers.Count != profile.Workers)
+            throw new ArgumentException($"The phase has {profile.Workers} workers but {_workers.Count} worker states.", nameof(workers));
         _nanosecondsPerTick = 1e9 / _time.TimestampFrequency;
         var seconds = (int)Math.Ceiling(profile.Duration.TotalSeconds);
         _arrivals = ArrivalModel.For(profile, _time);
@@ -47,7 +55,8 @@ public sealed class LoadPhase
     /// Starts every worker (and the pacer of an open-model profile), opens the window once all have started, then
     /// waits for the window and up to <see cref="LoadProfile.DrainTimeout"/> of real time for calls still running.
     /// After that no worker admits another call; one that had admitted a call is abandoned, and its call may still be
-    /// running, or even about to start, when this returns. A phase runs once.
+    /// running, or even about to start, when this returns. An abandoned worker keeps its state, and its place in the
+    /// <see cref="WorkerStates"/> gets a new one. A phase runs once.
     /// </summary>
     /// <param name="cancellationToken">Stops every worker before its next call.</param>
     public LoadPhaseResult Run(CancellationToken cancellationToken = default)
@@ -64,6 +73,7 @@ public sealed class LoadPhase
         _observer.WindowOpening();
         gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time));
         var abandoned = WaitFor([.. workers.Select(worker => worker.Task)], _profile.Duration + _profile.DrainTimeout) ? [] : CloseAdmission(workers);
+        foreach (var worker in abandoned) _workers.Replace(worker.State.Index);
         _observer.WindowClosed();
         // Cancelled only after the workers were closed: cancellation runs callbacks, which must not move the cut-off. It
         // wakes workers that wait, and stops a pacer whose workers all broke before the window ended.
@@ -113,7 +123,7 @@ public sealed class LoadPhase
 
     private Worker StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
     {
-        var worker = new Worker(recorder, _arrivals.CursorFor(index), new WorkerState(index));
+        var worker = new Worker(recorder, _arrivals.CursorFor(index), _workers[index]);
         worker.Task = _workload.Match(
             sync => DedicatedThread.Start($"LoadDotNet worker {index}", ThreadPriority.Normal, () => CallInTurn(sync.Call, worker, gate, cancellationToken)),
             async => Task.Run(() => CallInTurnAsync(async.Call, worker, gate, cancellationToken), CancellationToken.None));

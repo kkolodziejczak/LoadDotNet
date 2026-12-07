@@ -1,13 +1,23 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+
 namespace LoadDotNet.Core.Workers;
 
 /// <summary>
-/// What belongs to one worker of a load test. Its calls reach it through <see cref="Current"/>, which follows them
-/// across awaits.
+/// What belongs to one worker of a load test: the values it keeps for itself, such as its own client or login, and
+/// whether the call it is making failed. Its setup and its calls reach it through <see cref="Current"/>, which follows
+/// them across awaits.
 /// </summary>
+/// <remarks>
+/// A worker's values belong to its setup and its calls, which run one after another. Code they start that runs on
+/// after them, or alongside them, must not keep or fail anything here.
+/// </remarks>
 public sealed class WorkerState
 {
     private static readonly AsyncLocal<WorkerState?> CurrentState = new();
 
+    private readonly Lock _adding = new();
+    private Entry[] _values = [];
     private string? _failure;
 
     internal WorkerState(int index) => Index = index;
@@ -17,6 +27,9 @@ public sealed class WorkerState
 
     /// <summary>Which worker this is: from 0 to the number of workers minus 1.</summary>
     public int Index { get; }
+
+    /// <summary>Whether the worker's setup ran and succeeded since this state was created.</summary>
+    internal bool IsSetUp { get; set; }
 
     /// <summary>
     /// Marks the call this worker is making as failed: it counts as an error with this reason and is not timed, as if it
@@ -29,9 +42,53 @@ public sealed class WorkerState
         Interlocked.CompareExchange(ref _failure, reason, null);
     }
 
+    /// <summary>Finds the value this worker keeps for a key.</summary>
+    /// <typeparam name="T">The type the value was kept as.</typeparam>
+    /// <param name="key">The object the value belongs to, compared by reference.</param>
+    /// <param name="value">The value; default when there is none.</param>
+    /// <returns>True when the worker keeps a value for the key.</returns>
+    public bool TryGetValue<T>(object key, [MaybeNullWhen(false)] out T value)
+    {
+        var box = Find<T>(key);
+        value = box is null ? default : box.Value;
+        return box is not null;
+    }
+
+    /// <summary>Keeps a value for a key, in place of any value kept for it before. Always use one type per key.</summary>
+    /// <typeparam name="T">The type the value is kept as.</typeparam>
+    /// <param name="key">The object the value belongs to, compared by reference.</param>
+    /// <param name="value">The value.</param>
+    public void SetValue<T>(object key, T value)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        if (Find<T>(key) is { } kept)
+        {
+            kept.Value = value;
+            return;
+        }
+        lock (_adding)
+        {
+            if (Find<T>(key) is { } keptMeanwhile) keptMeanwhile.Value = value;
+            else Volatile.Write(ref _values, [.. _values, new Entry(key, new StrongBox<T>(value))]);
+        }
+    }
+
+    /// <summary>A value is held in a box of its own type, so changing it never allocates, a value type included.</summary>
+    private StrongBox<T>? Find<T>(object key)
+    {
+        foreach (var entry in Volatile.Read(ref _values))
+            if (ReferenceEquals(entry.Key, key)) return (StrongBox<T>)entry.Box;
+        return null;
+    }
+
     /// <summary>Makes this the state of the code that runs from here on, until the calling method returns.</summary>
     internal void MakeCurrent() => CurrentState.Value = this;
 
     /// <summary>The reason the call that just returned gave for failing, or null; the next call starts without one.</summary>
     internal string? TakeFailure() => Interlocked.Exchange(ref _failure, null);
+
+    /// <summary>Every value kept, and forgets them.</summary>
+    internal IEnumerable<object?> TakeValues() => Interlocked.Exchange(ref _values, []).Select(entry => entry.Box.Value);
+
+    private sealed record Entry(object Key, IStrongBox Box);
 }

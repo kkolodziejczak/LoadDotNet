@@ -63,6 +63,7 @@ dotnet run -c Release
 
 - [Load models](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/load-models.md) explains the closed and open models, what `Workers` means in each, ramp-up, queueing, and why latency starts at the due time.
 - [Settings reference](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/settings.md) lists every `[LoadTest]` property with defaults, allowed values, default job names, and class vs method placement.
+- [Workers](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/workers.md) shows how each worker keeps its own login or client with `WorkerLocal<T>` and `[WorkerSetup]`, and how a call reports an error answer with `Load.Fail`.
 - [Limits and CI](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/limits-and-ci.md) covers strict defaults, how to relax them, failure output, pre-run validation, and `LoadTests.ExitCode` in CI.
 - [Reading results](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/reading-results.md) walks through a real summary table, `Mean` and `Ratio` under load, `NA` vs `-`, `EngineFactory`, and the console log line.
 - [Examples](https://github.com/kkolodziejczak/LoadDotNet/blob/master/docs/examples.md) has copyable recipes for closed headroom sweeps, rate-limited HTTP checks, CI smoke tests, error budgets, baselines, and sync vs async methods.

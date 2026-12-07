@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using BenchmarkDotNet.Characteristics;
 using BenchmarkDotNet.Engines;
@@ -7,6 +8,7 @@ using LoadDotNet.Binding;
 using LoadDotNet.Configuration;
 using LoadDotNet.Core.Reporting;
 using LoadDotNet.Core.Running;
+using LoadDotNet.Core.Workers;
 using LoadDotNet.Core.Workloads;
 using LoadDotNet.Transport;
 using LoadDotNet.Validation;
@@ -83,17 +85,32 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         }
     }
 
+    /// <summary>
+    /// Whether the case can run, checked before any of the benchmark's own code runs: the factory skips [GlobalSetup]
+    /// when it cannot, and the engine reports why.
+    /// </summary>
+    internal static bool CanRun(EngineParameters parameters, [NotNullWhen(true)] out LoadTestSettings? settings, [NotNullWhen(false)] out string? problem)
+    {
+        problem = ProcessChannel.TryReadSettings(out settings, out var unreadable) ? null : unreadable;
+        problem ??= settings!.Problems().FirstOrDefault();
+        if (IterationHooks.AreUsedBy(parameters)) problem ??= $"this benchmark {IterationHooks.Problem}";
+        problem ??= WorkerSetupMethod.Problems(parameters.WorkloadActionNoUnroll.Target!.GetType()).Select(setup => $"this benchmark {setup}").FirstOrDefault();
+        return problem is null;
+    }
+
+    /// <summary>
+    /// Runs the case. The values the workers kept are disposed at the end, unless a phase threw: then a worker may still
+    /// be inside a call that uses them.
+    /// </summary>
     private RunResults Measure()
     {
-        if (!ProcessChannel.TryReadSettings(out var settings, out var problem))
-            return Fail(problem);
-        if (settings.Problems().FirstOrDefault() is { } invalid)
-            return Fail(invalid);
-        if (IterationHooks.AreUsedBy(parameters))
-            return Fail($"this benchmark {IterationHooks.Problem}");
-        var workload = WorkloadBinder.Bind(parameters.WorkloadActionNoUnroll.Target!);
+        if (!CanRun(parameters, out var settings, out var problem)) return Fail(problem);
+        var runnable = parameters.WorkloadActionNoUnroll.Target!;
+        var load = new LoadCase(WorkloadBinder.Bind(runnable), WorkerSetupMethod.Bind(runnable), new WorkerStates(settings.Workers), settings);
         Host.WriteLine($"// LoadDotNet: {settings.Describe()}");
-        return Warmup(workload, settings) ? MeasuredPhase(workload, settings) : NoResults;
+        var results = Warmup(load) ? MeasuredPhase(load) : NoResults;
+        DisposeValues(load.Workers);
+        return results;
     }
 
     private RunResults Fail(string problem)
@@ -102,32 +119,40 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         return NoResults;
     }
 
-    /// <summary>Same load, discarded: tiers up the JIT and fills connection pools. False when a call hung.</summary>
-    private bool Warmup(Workload workload, LoadTestSettings settings)
-    {
-        if (settings.WarmupProfile() is not { } warmup) return true;
-        var result = Run(new LoadPhase(workload, warmup));
-        return !Abandoned(result, "warmup", settings);
-    }
+    /// <summary>Same load, discarded: tiers up the JIT and fills connection pools. False when a setup failed or a call hung.</summary>
+    private bool Warmup(LoadCase load) =>
+        load.Settings.WarmupProfile() is not { } warmup || Run(load, warmup, "warmup") is not null;
 
     /// <summary>
-    /// Runs a phase. A phase that throws, or ends with abandoned workers, may leave calls running: from then on
-    /// [GlobalCleanup] must not run, or it would race them.
+    /// Sets up the workers that are not set up yet, then runs a phase; null when the case has no result, because a setup
+    /// failed or a worker was abandoned. A phase that throws, or ends with abandoned workers, may leave calls running:
+    /// from then on [GlobalCleanup] must not run, or it would race them.
     /// </summary>
-    private LoadPhaseResult Run(LoadPhase phase)
+    private LoadPhaseResult? Run(LoadCase load, LoadProfile profile, string phase, ILoadPhaseObserver? observer = null)
     {
+        if (!SetUp(load)) return null;
         var leftCallsBefore = _workersMayBeInCalls;
         _workersMayBeInCalls = true;
-        var result = phase.Run();
+        var result = new LoadPhase(load.Workload, profile, observer: observer, workers: load.Workers).Run();
         _workersMayBeInCalls = leftCallsBefore || result.AbandonedWorkers > 0;
-        return result;
+        return Abandoned(result, phase, load.Settings) ? null : result;
     }
 
-    private RunResults MeasuredPhase(Workload workload, LoadTestSettings settings)
+    /// <summary>Runs [WorkerSetup] for each worker not set up yet; a setup that failed fails the case.</summary>
+    private bool SetUp(LoadCase load)
     {
+        if (load.Setup is null) return true;
+        var failures = load.Workers.SetUp(load.Setup);
+        if (failures.Count == 0) return true;
+        Fail($"[WorkerSetup] failed, so the case has no result: {string.Join("; ", failures.Take(LoadReport.MaxErrorReasons))}");
+        return false;
+    }
+
+    private RunResults MeasuredPhase(LoadCase load)
+    {
+        var settings = load.Settings;
         var window = new MeasuredWindow(Host);
-        var result = Run(new LoadPhase(workload, settings.MeasuredProfile(), observer: window));
-        if (Abandoned(result, "measured phase", settings)) return NoResults;
+        if (Run(load, settings.MeasuredProfile(), "measured phase", window) is not { } result) return NoResults;
         if (result.Operations == result.Errors) return NoSuccess(result);
 
         var report = LoadReport.From(result, OperationsPerInvoke);
@@ -139,6 +164,20 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
             parameters.MeasureExtraStats ? window.Gc(operations) : GcStats.Empty,
             parameters.MeasureExtraStats ? window.Threading(operations) : ThreadingStats.Empty,
             Measurements.ExceptionFrequency(result, OperationsPerInvoke));
+    }
+
+    /// <summary>Disposes what the workers kept. A value that throws is reported, as a [GlobalCleanup] that throws is.</summary>
+    private void DisposeValues(WorkerStates workers)
+    {
+        try
+        {
+            workers.DisposeValues();
+        }
+        catch (AggregateException failures)
+        {
+            foreach (var failure in failures.InnerExceptions)
+                Host.SendError($"LoadDotNet: disposing a WorkerLocal value threw {failure.GetType().Name}: {failure.Message}");
+        }
     }
 
     /// <summary>The numbers of the measured phase, and why calls failed, logged even when a limit then fails the case.</summary>
@@ -184,4 +223,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         foreach (var (violation, setting) in broken) Fail($"{violation} ({setting})");
         return broken.Length > 0;
     }
+
+    /// <summary>What one case runs: its call, its worker setup if it has one, its workers' states, and its settings.</summary>
+    private sealed record LoadCase(Workload Workload, Workload? Setup, WorkerStates Workers, LoadTestSettings Settings);
 }

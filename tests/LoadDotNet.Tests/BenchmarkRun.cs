@@ -26,7 +26,7 @@ public sealed class BenchmarkRun : IDisposable
             .AddColumnProvider(DefaultColumnProviders.Instance)
             .WithArtifactsPath(_artifacts)
             .WithOptions(ConfigOptions.DisableOptimizationsValidator | ConfigOptions.JoinSummary);
-        Summary = BenchmarkRunner.Run([typeof(MicroAndLoad), typeof(BenchmarkShapes), typeof(FailsEveryOtherCall), typeof(FailsWithoutThrowing), typeof(KnownLatency), typeof(AllCallsFail), typeof(ChangingLatency), typeof(FailsAfterAwait), typeof(HangsInACall), typeof(UsesIterationSetup), typeof(SlowerThanItsLimit), typeof(FailsOnceInAWhile), typeof(HasASettingOutOfRange), typeof(HangsButMayBeAbandoned), typeof(RampsUp), typeof(ArrivesAtARate), typeof(CannotKeepUp), typeof(HasANaNSetting), typeof(AnalyzesLaunchVariance), typeof(CleanupThrows)], config).Single();
+        Summary = BenchmarkRunner.Run([typeof(MicroAndLoad), typeof(BenchmarkShapes), typeof(FailsEveryOtherCall), typeof(FailsWithoutThrowing), typeof(KeepsStatePerWorker), typeof(FailsToSetUp), typeof(HasABrokenWorkerSetup), typeof(KnownLatency), typeof(AllCallsFail), typeof(ChangingLatency), typeof(FailsAfterAwait), typeof(HangsInACall), typeof(UsesIterationSetup), typeof(SlowerThanItsLimit), typeof(FailsOnceInAWhile), typeof(HasASettingOutOfRange), typeof(HangsButMayBeAbandoned), typeof(RampsUp), typeof(ArrivesAtARate), typeof(CannotKeepUp), typeof(HasANaNSetting), typeof(AnalyzesLaunchVariance), typeof(CleanupThrows)], config).Single();
         LeftoverResultFiles = ResultFiles().Except(resultFilesBefore).ToArray();
     }
 
