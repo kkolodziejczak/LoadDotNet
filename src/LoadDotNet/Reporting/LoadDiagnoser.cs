@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Analysers;
 using BenchmarkDotNet.Diagnosers;
 using BenchmarkDotNet.Engines;
@@ -23,7 +24,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
 {
     private readonly ConcurrentDictionary<BenchmarkCase, string> _pendingReports = new();
     private readonly ConcurrentDictionary<BenchmarkCase, LoadReport> _reports = new();
-    private readonly ConcurrentDictionary<BenchmarkCase, ErrorCount> _topErrors = new();
+    private readonly ConditionalWeakTable<BenchmarkCase, ErrorCount> _topErrors = new();
 
     private LoadDiagnoser()
     {
@@ -53,7 +54,6 @@ internal sealed class LoadDiagnoser : IDiagnoser
     public IEnumerable<Metric> ProcessResults(DiagnoserResults results)
     {
         if (!_reports.TryRemove(results.BenchmarkCase, out var report)) return [];
-        if (report.ErrorReasons is [var top, ..]) _topErrors[results.BenchmarkCase] = top;
         return report.Metrics
             .Select(metric => (Descriptor: LoadMetricDescriptor.For(metric.Key), metric.Value))
             .Where(metric => metric.Descriptor is not null)
@@ -62,20 +62,19 @@ internal sealed class LoadDiagnoser : IDiagnoser
     }
 
     /// <summary>
-    /// The most common reason a case's calls failed, for <see cref="TopErrorColumn"/>; null when none failed. Kept until
-    /// <see cref="DisplayResults"/>, which BenchmarkDotNet calls after it has built the summary table.
+    /// The most common reason a case's calls failed, for <see cref="TopErrorColumn"/>, failed cases included; null when
+    /// none failed or the case has no report. Kept as long as the case is, so a summary exported again after the run
+    /// still shows it.
     /// </summary>
-    public ErrorCount? TopError(BenchmarkCase benchmarkCase) => _topErrors.GetValueOrDefault(benchmarkCase);
+    public ErrorCount? TopError(BenchmarkCase benchmarkCase) => _topErrors.TryGetValue(benchmarkCase, out var top) ? top : null;
 
     /// <summary>
-    /// Called once the summary is printed: drops the reports of cases that failed and were never asked for results,
-    /// and the reasons the summary table has shown.
+    /// Called once the summary is printed: drops the reports of cases that failed and were never asked for results.
     /// </summary>
     public void DisplayResults(ILogger logger)
     {
         _pendingReports.Clear();
         _reports.Clear();
-        _topErrors.Clear();
     }
 
     public IEnumerable<ValidationError> Validate(ValidationParameters validationParameters) =>
@@ -89,8 +88,9 @@ internal sealed class LoadDiagnoser : IDiagnoser
 
     private void TakeReport(BenchmarkCase benchmarkCase)
     {
-        if (_pendingReports.TryRemove(benchmarkCase, out var path) && ProcessChannel.TakeReport(path) is { } report)
-            _reports[benchmarkCase] = report;
+        if (!_pendingReports.TryRemove(benchmarkCase, out var path) || ProcessChannel.TakeReport(path) is not { } report) return;
+        _reports[benchmarkCase] = report;
+        if (report.ErrorReasons is [var top, ..]) _topErrors.AddOrUpdate(benchmarkCase, top);
     }
 
     private static bool IsLoadCase(BenchmarkCase benchmarkCase) => LoadEngineFactory.SettingsOf(benchmarkCase.Job) is not null;

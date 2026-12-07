@@ -8,7 +8,8 @@ public static class Load
     /// <summary>
     /// Marks the call under load as failed without throwing, for an answer that is not an exception, such as an HTTP
     /// error status. The call counts as an error with this reason and is not timed, as if it had thrown, but it runs on
-    /// to its end. The first reason a call gives is the one counted, even if it then throws.
+    /// to its end. The first reason a call gives is the one counted, even if it then throws. Call it from the call
+    /// itself: a reason given by work the call started and left running is counted against the worker's next call.
     /// </summary>
     /// <param name="reason">Why the call failed, such as "HTTP 503"; not empty. The summary and the log group errors by it.</param>
     /// <example>

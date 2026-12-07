@@ -78,7 +78,9 @@ public class WorkerStatesTests
             var attempt = setups.AddOrUpdate(state.Index, 1, (_, count) => count + 1);
             if (attempt > 1) return;
             if (state.Index == 0) throw new InvalidOperationException("login refused");
-            if (state.Index == 1) state.Fail("HTTP 401");
+            if (state.Index != 1) return;
+            state.Fail("HTTP 401");
+            throw new InvalidOperationException("thrown after the reason");
         });
 
         var first = workers.SetUp(setup);
@@ -183,17 +185,70 @@ public class WorkerStatesTests
 
         var thrown = Assert.Throws<AggregateException>(workers.DisposeValues);
 
+        Assert.StartsWith("Disposing values that workers kept failed.", thrown.Message, StringComparison.Ordinal);
         Assert.Equal(2, thrown.InnerExceptions.Count);
         Assert.All(own, value => Assert.Equal(1, value.Disposals));
     }
 
     [Fact]
-    public void A_phase_needs_as_many_worker_states_as_it_has_workers() =>
-        Assert.Throws<ArgumentException>(() => new LoadPhase(Calling(_ => { }), new LoadProfile(2, TimeSpan.FromSeconds(1)), _time, workers: new WorkerStates(3)));
+    public void A_value_an_abandoned_worker_also_keeps_is_not_disposed_while_its_call_may_still_use_it()
+    {
+        var workers = new WorkerStates(1);
+        var shared = new Disposable();
+        var own = new Disposable();
+        var setup = new Workload.Sync(() => WorkerState.Current!.SetValue(_key, shared));
+        workers.SetUp(setup);
+        new LoadPhase(StuckInItsFirstCall(), new LoadProfile(1, TimeSpan.FromMilliseconds(50)) { DrainTimeout = TimeSpan.Zero }, workers: workers)
+            .Run(TestContext.Current.CancellationToken);
+        workers.SetUp(new Workload.Sync(() =>
+        {
+            WorkerState.Current!.SetValue(_key, shared);
+            WorkerState.Current.SetValue(new object(), own);
+        }));
+
+        workers.DisposeValues();
+
+        Assert.Equal(0, shared.Disposals);
+        Assert.Equal(1, own.Disposals);
+    }
+
+    [Fact]
+    public void A_phase_needs_as_many_worker_states_as_it_has_workers()
+    {
+        var thrown = Assert.Throws<ArgumentException>(() => new LoadPhase(Calling(_ => { }), new LoadProfile(2, TimeSpan.FromSeconds(1)), _time, workers: new WorkerStates(3)));
+
+        Assert.StartsWith("The phase has 2 workers but 3 worker states.", thrown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_value_needs_a_key()
+    {
+        var refused = new ConcurrentBag<bool>();
+
+        new WorkerStates(1).SetUp(new Workload.Sync(() => refused.Add(Record.Exception(() => WorkerState.Current!.SetValue<object?>(null!, null)) is ArgumentNullException)));
+
+        Assert.Equal([true], refused);
+    }
+
+    [Fact]
+    public void A_setup_is_needed_to_set_up() =>
+        Assert.Throws<ArgumentNullException>(() => new WorkerStates(1).SetUp(null!));
 
     [Fact]
     public void There_is_at_least_one_worker() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new WorkerStates(0));
+
+    /// <summary>The first call spins 120 ms of real time; the others return at once.</summary>
+    private static Workload.Sync StuckInItsFirstCall()
+    {
+        var calls = 0;
+        return new Workload.Sync(() =>
+        {
+            if (Interlocked.Increment(ref calls) > 1) return;
+            var end = TimeProvider.System.GetTimestamp() + (TimeProvider.System.TimestampFrequency * 120 / 1_000);
+            while (TimeProvider.System.GetTimestamp() < end) Thread.SpinWait(10);
+        });
+    }
 
     private int Count(WorkerState state) => state.TryGetValue<int>(_key, out var count) ? count : 0;
 

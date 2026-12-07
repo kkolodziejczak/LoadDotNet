@@ -35,6 +35,7 @@ public class KeepsStatePerWorker
     public void CheckSessionsWereDisposed()
     {
         if (_sessions.Any(session => !session.IsDisposed)) throw new InvalidOperationException("A session was not disposed before [GlobalCleanup].");
+        Console.WriteLine($"// KeepsStatePerWorker: [GlobalCleanup] found all {_sessions.Count} sessions disposed.");
     }
 
     private sealed class Session : IDisposable

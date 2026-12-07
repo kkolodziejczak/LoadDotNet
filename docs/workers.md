@@ -39,21 +39,23 @@ public class Shop
   outside every measured window, so a slow login is never timed.
 - A worker keeps what it set up from the warmup into the measured phase.
 - A class has at most one `[WorkerSetup]` method. It must be public, not static and not generic, take no parameters,
-  and return `void`, `Task` or `ValueTask`. Anything else is reported before the run, and the case fails.
+  and return `Task`, `ValueTask` or `void`; not `async void`, which cannot be waited for. Anything else is reported
+  before the run, and the case fails.
 - A setup that throws, or calls `Load.Fail`, fails the case. The log says why:
   `LoadDotNet: [WorkerSetup] failed, so the case has no result: 16 × HttpRequestException: Connection refused`.
-- When the case ends, before `[GlobalCleanup]`, LoadDotNet disposes every value that is `IDisposable` or
+- When the case ends, before `[GlobalCleanup]`, LoadDotNet disposes every value still kept that is `IDisposable` or
   `IAsyncDisposable`, once however many workers keep it. Do not keep a value there that something else still uses
-  after that.
-- A worker stuck in a call past `DrainTimeoutSeconds` keeps its state, since the call may still use it. When
-  `AllowAbandonedWorkers` lets the case go on, the next phase gets a new worker in its place, set up again, and the
-  stuck worker's values are not disposed.
+  after that. A value you replace by setting `Value` again is no longer kept: dispose it yourself.
+- A worker stuck in a call past `DrainTimeoutSeconds` keeps its state, since the call may still use it: its values are
+  never disposed, nor is a value another worker shares with it. When `AllowAbandonedWorkers` lets the case go on, the
+  next phase gets a new worker in its place, set up again.
 
 `WorkerLocal<T>.Value` exists only for a load job's workers. Reading it in a micro-benchmark job or in `[GlobalSetup]`
 throws, and so does reading it before the worker set it. Micro-benchmark jobs do not run `[WorkerSetup]`.
 
 A worker's values belong to its setup and its calls. Code they start that runs on after them, or alongside them, must
-not set them.
+not set them, and must not call `Load.Fail`: a reason given after the call returned is counted against the worker's
+next call.
 
 ## Failing a call without throwing
 

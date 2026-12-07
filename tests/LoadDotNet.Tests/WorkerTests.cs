@@ -14,7 +14,17 @@ public class WorkerTests(BenchmarkRun run)
 
     [Fact]
     public void The_values_workers_kept_are_disposed_before_global_cleanup() =>
-        Assert.DoesNotContain("A session was not disposed before [GlobalCleanup].", run.Log, StringComparison.Ordinal);
+        Assert.Contains("// KeepsStatePerWorker: [GlobalCleanup] found all 3 sessions disposed.", run.Log, StringComparison.Ordinal);
+
+    [Fact]
+    public void A_summary_exported_again_after_the_run_still_shows_why_calls_failed()
+    {
+        var logger = new BenchmarkDotNet.Loggers.AccumulationLogger();
+
+        BenchmarkDotNet.Exporters.Csv.CsvExporter.Default.ExportToLog(run.Summary, logger);
+
+        Assert.Contains("× InvalidOperationException: Planned failure.", logger.GetLog(), StringComparison.Ordinal);
+    }
 
     [Fact]
     public void A_setup_that_fails_fails_the_case_and_says_why()
@@ -33,6 +43,24 @@ public class WorkerTests(BenchmarkRun run)
         Assert.False(report.Success);
         Assert.Matches(@"LoadDotNet: HasABrokenWorkerSetup\.CallsWithABrokenSetup: .* has a \[WorkerSetup\] method, LogIn, that cannot run", run.Log);
         Assert.Contains("LoadDotNet: this benchmark has a [WorkerSetup] method, LogIn, that cannot run", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_async_void_setup_is_rejected_because_it_cannot_be_waited_for()
+    {
+        var report = run.Load("CallsAfterAnAsyncVoidSetup");
+
+        Assert.False(report.Success);
+        Assert.Matches(@"LoadDotNet: HasAnAsyncVoidWorkerSetup\.CallsAfterAnAsyncVoidSetup: .* has a \[WorkerSetup\] method, LogIn, that cannot run: .*not async void", run.Log);
+    }
+
+    [Fact]
+    public void An_async_void_override_of_a_setup_is_rejected_too()
+    {
+        var report = run.Load("CallsAfterAnAsyncVoidOverride");
+
+        Assert.False(report.Success);
+        Assert.Matches(@"LoadDotNet: OverridesItsSetupWithAsyncVoid\.CallsAfterAnAsyncVoidOverride: .* has a \[WorkerSetup\] method, LogIn, that cannot run: .*not async void", run.Log);
     }
 
     [Fact]

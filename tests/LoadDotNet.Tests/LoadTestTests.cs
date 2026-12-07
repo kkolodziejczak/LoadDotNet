@@ -151,11 +151,11 @@ public class LoadTestTests(BenchmarkRun run)
 
     [Fact]
     public void The_summary_shows_the_most_common_reason_calls_failed() =>
-        Assert.Matches(@"^[\d,]+ × InvalidOperationException: Planned failure\.$", TopError("Call"));
+        Assert.Matches(@"^[\d,]+ × InvalidOperationException: Planned failure\.$", run.TopError("Call"));
 
     [Fact]
     public void A_case_without_errors_shows_no_reason() =>
-        Assert.Equal("-", TopError("Sum"));
+        Assert.Equal("-", run.TopError("Sum"));
 
     [Fact]
     public void A_call_that_fails_itself_counts_as_an_error_with_its_reason()
@@ -164,7 +164,7 @@ public class LoadTestTests(BenchmarkRun run)
         var operations = Value(metrics, "OpsPerSecond") * 1; // the window is 1 s
 
         Assert.InRange(Value(metrics, "Errors"), (operations / 2) - 1, (operations / 2) + 1);
-        Assert.Matches(@"^[\d,]+ × HTTP 503$", TopError("AnswersWithAnErrorStatus"));
+        Assert.Matches(@"^[\d,]+ × HTTP 503$", run.TopError("AnswersWithAnErrorStatus"));
     }
 
     [Fact]
@@ -190,15 +190,6 @@ public class LoadTestTests(BenchmarkRun run)
 
         Assert.NotNull(micro.ResultStatistics);
         Assert.DoesNotContain(micro.Metrics.Keys, id => id.StartsWith("LoadDotNet.", StringComparison.Ordinal));
-    }
-
-    /// <summary>What the summary table shows in the Top error column for a method's load row.</summary>
-    private string TopError(string method)
-    {
-        var table = run.Summary.Table;
-        var column = Array.IndexOf(table.FullHeader, "Top error");
-        Assert.True(column >= 0, $"No Top error column.{Environment.NewLine}{run.Log}");
-        return table.FullContent[run.Summary.Reports.ToList().IndexOf(run.Load(method))][column];
     }
 
     private static double Value(IReadOnlyDictionary<string, Metric> metrics, string name) => metrics[$"LoadDotNet.{name}"].Value;

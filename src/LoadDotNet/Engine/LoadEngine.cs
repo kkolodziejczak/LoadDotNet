@@ -104,8 +104,8 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     }
 
     /// <summary>
-    /// Runs the case. The values the workers kept are disposed at the end, unless a phase threw: then a worker may still
-    /// be inside a call that uses them.
+    /// Runs the case. The values the workers kept are disposed at the end, however it ends: once a phase has returned or
+    /// thrown, no worker that keeps them is inside a call, since an abandoned worker's place gets a new state.
     /// </summary>
     private RunResults Measure()
     {
@@ -113,9 +113,14 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         var runnable = parameters.WorkloadActionNoUnroll.Target!;
         var load = new LoadCase(WorkloadBinder.Bind(runnable), WorkerSetupMethod.Bind(runnable), new WorkerStates(settings.Workers), settings);
         Host.WriteLine($"// LoadDotNet: {settings.Describe()}");
-        var results = Warmup(load) ? MeasuredPhase(load) : NoResults;
-        DisposeValues(load.Workers);
-        return results;
+        try
+        {
+            return Warmup(load) ? MeasuredPhase(load) : NoResults;
+        }
+        finally
+        {
+            DisposeValues(load.Workers);
+        }
     }
 
     private RunResults Fail(string problem)
@@ -158,12 +163,13 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         var settings = load.Settings;
         var window = new MeasuredWindow(Host);
         if (Run(load, settings.MeasuredProfile(), "measured phase", window) is not { } result) return NoResults;
-        if (result.Operations == result.Errors) return NoSuccess(result);
 
+        // Logged and handed to the host before the checks, so a failed case still shows why its calls failed.
         var report = LoadReport.From(result, OperationsPerInvoke);
         Log(report);
-        if (BrokenLimits(result, settings)) return NoResults;
         ProcessChannel.WriteReport(report);
+        if (result.Operations == result.Errors) return NoSuccess(result);
+        if (BrokenLimits(result, settings)) return NoResults;
         var operations = Math.Max(result.Operations * OperationsPerInvoke, 1);
         return new RunResults(Measurements.Of(result, OperationsPerInvoke), OutlierMode.DontRemove,
             parameters.MeasureExtraStats ? window.Gc(operations) : GcStats.Empty,

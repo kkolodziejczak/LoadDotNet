@@ -44,7 +44,13 @@ internal sealed class TopErrorColumn : IColumn
     public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style) =>
         LoadDiagnoser.Instance.TopError(benchmarkCase)?.ToString() is { } top ? Shorten(top) : "-";
 
-    private static string Shorten(string text) => text.Length <= MaxLength ? text : string.Concat(text.AsSpan(0, MaxLength - 1), "…");
+    /// <summary>A text too long ends in "…", never in half a character.</summary>
+    private static string Shorten(string text)
+    {
+        if (text.Length <= MaxLength) return text;
+        var kept = char.IsHighSurrogate(text[MaxLength - 2]) ? MaxLength - 2 : MaxLength - 1;
+        return string.Concat(text.AsSpan(0, kept), "…");
+    }
 
     public override string ToString() => ColumnName;
 }
