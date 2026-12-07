@@ -77,13 +77,15 @@ public class FailingWithoutThrowingTests
     public void Each_worker_has_its_own_state_numbered_from_zero()
     {
         var states = new ConcurrentDictionary<WorkerState, int>();
+        var firstCalls = new FirstCalls(3);
 
         Run(new Workload.Async(async () =>
         {
             await Task.Yield();
-            _time.Advance(HundredMicroseconds);
             var state = WorkerState.Current!;
             states[state] = state.Index;
+            firstCalls.Arrive(state);
+            _time.Advance(HundredMicroseconds);
         }), workers: 3);
 
         Assert.Equal([0, 1, 2], states.Values.Order());
