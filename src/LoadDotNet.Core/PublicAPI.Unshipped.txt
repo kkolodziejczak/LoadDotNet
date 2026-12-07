@@ -1,11 +1,13 @@
 #nullable enable
 LoadDotNet.Core.Recording.ErrorCount
 LoadDotNet.Core.Recording.ErrorCount.<Clone>$() -> LoadDotNet.Core.Recording.ErrorCount!
+LoadDotNet.Core.Recording.ErrorCount.AtLeast.get -> bool
+LoadDotNet.Core.Recording.ErrorCount.AtLeast.init -> void
 LoadDotNet.Core.Recording.ErrorCount.Count.get -> long
 LoadDotNet.Core.Recording.ErrorCount.Count.init -> void
-LoadDotNet.Core.Recording.ErrorCount.Deconstruct(out string! Reason, out long Count) -> void
+LoadDotNet.Core.Recording.ErrorCount.Deconstruct(out string! Reason, out long Count, out bool AtLeast) -> void
 LoadDotNet.Core.Recording.ErrorCount.Equals(LoadDotNet.Core.Recording.ErrorCount? other) -> bool
-LoadDotNet.Core.Recording.ErrorCount.ErrorCount(string! Reason, long Count) -> void
+LoadDotNet.Core.Recording.ErrorCount.ErrorCount(string! Reason, long Count, bool AtLeast = false) -> void
 LoadDotNet.Core.Recording.ErrorCount.Reason.get -> string!
 LoadDotNet.Core.Recording.ErrorCount.Reason.init -> void
 LoadDotNet.Core.Recording.LatencyHistogram
@@ -116,8 +118,9 @@ LoadDotNet.Core.Workers.WorkerState.Index.get -> int
 LoadDotNet.Core.Workers.WorkerState.SetValue<T>(object! key, T value) -> void
 LoadDotNet.Core.Workers.WorkerState.TryGetValue<T>(object! key, out T value) -> bool
 LoadDotNet.Core.Workers.WorkerStates
+LoadDotNet.Core.Workers.WorkerStates.AnyAbandoned.get -> bool
 LoadDotNet.Core.Workers.WorkerStates.Count.get -> int
-LoadDotNet.Core.Workers.WorkerStates.DisposeValues() -> void
+LoadDotNet.Core.Workers.WorkerStates.DisposeValues() -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.ErrorCount!>!
 LoadDotNet.Core.Workers.WorkerStates.SetUp(LoadDotNet.Core.Workloads.Workload! setup) -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.ErrorCount!>!
 LoadDotNet.Core.Workers.WorkerStates.WorkerStates(int count) -> void
 LoadDotNet.Core.Workloads.Workload
@@ -178,6 +181,7 @@ static LoadDotNet.Core.Recording.ErrorCount.operator ==(LoadDotNet.Core.Recordin
 static LoadDotNet.Core.Recording.TimelineSecond.operator !=(LoadDotNet.Core.Recording.TimelineSecond left, LoadDotNet.Core.Recording.TimelineSecond right) -> bool
 static LoadDotNet.Core.Recording.TimelineSecond.operator ==(LoadDotNet.Core.Recording.TimelineSecond left, LoadDotNet.Core.Recording.TimelineSecond right) -> bool
 static LoadDotNet.Core.Reporting.LoadMetrics.All.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Reporting.MetricDefinition!>!
+static LoadDotNet.Core.Reporting.LoadReport.DescribeReasons(System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.ErrorCount!>! reasons, long failures) -> string!
 static LoadDotNet.Core.Reporting.LoadReport.From(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> LoadDotNet.Core.Reporting.LoadReport!
 static LoadDotNet.Core.Reporting.LoadReport.TryParse(string? json, out LoadDotNet.Core.Reporting.LoadReport? report) -> bool
 static LoadDotNet.Core.Reporting.LoadReport.operator !=(LoadDotNet.Core.Reporting.LoadReport? left, LoadDotNet.Core.Reporting.LoadReport? right) -> bool

@@ -104,8 +104,8 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     }
 
     /// <summary>
-    /// Runs the case. The values the workers kept are disposed at the end, however it ends: once a phase has returned or
-    /// thrown, no worker that keeps them is inside a call, since an abandoned worker's place gets a new state.
+    /// Runs the case. The values the workers kept are disposed at the end, however it ends, unless a worker was
+    /// abandoned in a call that may still use them.
     /// </summary>
     private RunResults Measure()
     {
@@ -131,21 +131,22 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
 
     /// <summary>Same load, discarded: tiers up the JIT and fills connection pools. False when a setup failed or a call hung.</summary>
     private bool Warmup(LoadCase load) =>
-        load.Settings.WarmupProfile() is not { } warmup || Run(load, warmup, "warmup") is not null;
+        load.Settings.WarmupProfile() is not { } warmup
+        || (Run(load, warmup, null) is { } result && !Abandoned(result, "warmup", load.Settings));
 
     /// <summary>
-    /// Sets up the workers that are not set up yet, then runs a phase; null when the case has no result, because a setup
-    /// failed or a worker was abandoned. A phase that throws, or ends with abandoned workers, may leave calls running:
-    /// from then on [GlobalCleanup] must not run, or it would race them.
+    /// Sets up the workers that are not set up yet, then runs a phase; null when a setup failed, so the case has no
+    /// result. A phase that throws, or ends with abandoned workers, may leave calls running: from then on
+    /// [GlobalCleanup] must not run, or it would race them.
     /// </summary>
-    private LoadPhaseResult? Run(LoadCase load, LoadProfile profile, string phase, ILoadPhaseObserver? observer = null)
+    private LoadPhaseResult? Run(LoadCase load, LoadProfile profile, ILoadPhaseObserver? observer)
     {
         if (!SetUp(load)) return null;
         var leftCallsBefore = _workersMayBeInCalls;
         _workersMayBeInCalls = true;
         var result = new LoadPhase(load.Workload, profile, observer: observer, workers: load.Workers).Run();
         _workersMayBeInCalls = leftCallsBefore || result.AbandonedWorkers > 0;
-        return Abandoned(result, phase, load.Settings) ? null : result;
+        return result;
     }
 
     /// <summary>Runs [WorkerSetup] for each worker not set up yet; a setup that failed fails the case.</summary>
@@ -154,22 +155,28 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         if (load.Setup is null) return true;
         var failures = load.Workers.SetUp(load.Setup);
         if (failures.Count == 0) return true;
-        Fail($"[WorkerSetup] failed, so the case has no result: {string.Join("; ", failures.Take(LoadReport.MaxErrorReasons))}");
+        Fail($"[WorkerSetup] failed, so the case has no result: {LoadReport.DescribeReasons(failures, failures.Sum(failure => failure.Count))}");
         return false;
     }
 
     private RunResults MeasuredPhase(LoadCase load)
     {
-        var settings = load.Settings;
         var window = new MeasuredWindow(Host);
-        if (Run(load, settings.MeasuredProfile(), "measured phase", window) is not { } result) return NoResults;
+        if (Run(load, load.Settings.MeasuredProfile(), window) is not { } result) return NoResults;
 
         // Logged and handed to the host before the checks, so a failed case still shows why its calls failed.
         var report = LoadReport.From(result, OperationsPerInvoke);
         Log(report);
         ProcessChannel.WriteReport(report);
-        if (result.Operations == result.Errors) return NoSuccess(result);
-        if (BrokenLimits(result, settings)) return NoResults;
+        return FailsTheCase(result, load.Settings) ? NoResults : Results(result, window);
+    }
+
+    /// <summary>Reports why the measured phase fails the case: a stuck worker, no call that succeeded, or a broken limit.</summary>
+    private bool FailsTheCase(LoadPhaseResult result, LoadTestSettings settings) =>
+        Abandoned(result, "measured phase", settings) || NoSuccess(result) || BrokenLimits(result, settings);
+
+    private RunResults Results(LoadPhaseResult result, MeasuredWindow window)
+    {
         var operations = Math.Max(result.Operations * OperationsPerInvoke, 1);
         return new RunResults(Measurements.Of(result, OperationsPerInvoke), OutlierMode.DontRemove,
             parameters.MeasureExtraStats ? window.Gc(operations) : GcStats.Empty,
@@ -177,18 +184,19 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
             Measurements.ExceptionFrequency(result, OperationsPerInvoke));
     }
 
-    /// <summary>Disposes what the workers kept. A value that throws is reported, as a [GlobalCleanup] that throws is.</summary>
+    /// <summary>
+    /// Disposes what the workers kept, or says why it does not. A value that throws is reported, as a [GlobalCleanup]
+    /// that throws is.
+    /// </summary>
     private void DisposeValues(WorkerStates workers)
     {
-        try
+        if (workers.AnyAbandoned)
         {
-            workers.DisposeValues();
+            Host.WriteLine("// LoadDotNet: no WorkerLocal value is disposed: a worker abandoned in a call may still use any of them.");
+            return;
         }
-        catch (AggregateException failures)
-        {
-            foreach (var failure in failures.InnerExceptions)
-                Host.SendError($"LoadDotNet: disposing a WorkerLocal value threw {failure.GetType().Name}: {failure.Message}");
-        }
+        var failures = workers.DisposeValues();
+        if (failures.Count > 0) Fail($"disposing WorkerLocal values failed: {LoadReport.DescribeReasons(failures, failures.Sum(failure => failure.Count))}");
     }
 
     /// <summary>The numbers of the measured phase, and why calls failed, logged even when a limit then fails the case.</summary>
@@ -218,11 +226,16 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
 
     /// <summary>
     /// Without a successful call there is no latency to report, so the case fails whatever the limits allow; this
-    /// says why instead of leaving an unexplained NA row.
+    /// says why instead of leaving an unexplained NA row. True when no call succeeded.
     /// </summary>
-    private RunResults NoSuccess(LoadPhaseResult result) => Fail(result.Operations == 0
-        ? "no call completed in the measured window."
-        : string.Create(CultureInfo.InvariantCulture, $"all {result.Operations:N0} calls failed. Most often: {result.ErrorReasons[0]}"));
+    private bool NoSuccess(LoadPhaseResult result)
+    {
+        if (result.Operations > result.Errors) return false;
+        Fail(result.Operations == 0
+            ? "no call completed in the measured window."
+            : string.Create(CultureInfo.InvariantCulture, $"all {result.Operations:N0} calls failed. Most often: {result.ErrorReasons[0]}"));
+        return true;
+    }
 
     /// <summary>Reports every limit the measured window broke; true when there was one.</summary>
     private bool BrokenLimits(LoadPhaseResult result, LoadTestSettings settings)

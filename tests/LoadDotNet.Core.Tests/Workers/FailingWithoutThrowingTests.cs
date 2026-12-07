@@ -60,6 +60,39 @@ public class FailingWithoutThrowingTests
     }
 
     [Fact]
+    public void A_call_that_gave_a_reason_before_it_threw_is_recorded_without_reading_the_exception()
+    {
+        var thrown = new CountingException();
+
+        var result = Run(new Workload.Sync(() =>
+        {
+            _time.Advance(HundredMicroseconds);
+            WorkerState.Current!.Fail("HTTP 503");
+            throw thrown;
+        }));
+
+        Assert.Equal([new ErrorCount("HTTP 503", result.Operations)], result.ErrorReasons);
+        Assert.Equal(0, thrown.MessageReads);
+    }
+
+    [Fact]
+    public void An_async_call_that_gave_a_reason_before_it_threw_is_recorded_without_reading_the_exception()
+    {
+        var thrown = new CountingException();
+
+        var result = Run(new Workload.Async(async () =>
+        {
+            await Task.Yield();
+            _time.Advance(HundredMicroseconds);
+            WorkerState.Current!.Fail("HTTP 503");
+            throw thrown;
+        }));
+
+        Assert.Equal([new ErrorCount("HTTP 503", result.Operations)], result.ErrorReasons);
+        Assert.Equal(0, thrown.MessageReads);
+    }
+
+    [Fact]
     public void A_failure_belongs_to_the_call_that_gave_it_not_to_the_next_one()
     {
         var calls = 0L;

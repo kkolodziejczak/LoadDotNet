@@ -22,12 +22,16 @@ public static class Load
     /// }
     /// </code>
     /// </example>
+    /// <exception cref="ArgumentException">The reason is empty or white space.</exception>
     /// <exception cref="InvalidOperationException">
     /// Called outside a load test's worker, such as in a micro-benchmark job, where a failed call can only be reported by
     /// throwing; the message starts with the reason.
     /// </exception>
-    public static void Fail(string reason) =>
+    public static void Fail(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         (WorkerState.Current ?? throw new InvalidOperationException(
             $"{reason} (Load.Fail was called outside a load test's worker, where a failed call can only be reported by throwing.)"))
         .Fail(reason);
+    }
 }

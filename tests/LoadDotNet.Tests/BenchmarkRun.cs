@@ -26,7 +26,7 @@ public sealed class BenchmarkRun : IDisposable
             .AddColumnProvider(DefaultColumnProviders.Instance)
             .WithArtifactsPath(_artifacts)
             .WithOptions(ConfigOptions.DisableOptimizationsValidator | ConfigOptions.JoinSummary);
-        Summary = BenchmarkRunner.Run([typeof(MicroAndLoad), typeof(BenchmarkShapes), typeof(FailsEveryOtherCall), typeof(FailsWithoutThrowing), typeof(KeepsStatePerWorker), typeof(FailsToSetUp), typeof(HasABrokenWorkerSetup), typeof(HasAnAsyncVoidWorkerSetup), typeof(OverridesItsSetupWithAsyncVoid), typeof(KnownLatency), typeof(AllCallsFail), typeof(ChangingLatency), typeof(FailsAfterAwait), typeof(HangsInACall), typeof(UsesIterationSetup), typeof(SlowerThanItsLimit), typeof(FailsOnceInAWhile), typeof(HasASettingOutOfRange), typeof(HangsButMayBeAbandoned), typeof(RampsUp), typeof(ArrivesAtARate), typeof(CannotKeepUp), typeof(HasANaNSetting), typeof(AnalyzesLaunchVariance), typeof(CleanupThrows)], config).Single();
+        Summary = BenchmarkRunner.Run([typeof(MicroAndLoad), typeof(BenchmarkShapes), typeof(FailsEveryOtherCall), typeof(FailsWithoutThrowing), typeof(KeepsStatePerWorker), typeof(FailsToSetUp), typeof(HasABrokenWorkerSetup), typeof(HasAnAsyncVoidWorkerSetup), typeof(OverridesItsSetupWithAsyncVoid), typeof(HasAStaticWorkerSetup), typeof(HasAPrivateWorkerSetup), typeof(HasAGenericWorkerSetup), typeof(HasAWorkerSetupThatReturnsAValue), typeof(HasTwoWorkerSetups), typeof(SlowToSetUp), typeof(FailsAfterSetUp), typeof(HangsWhileOthersFail),typeof(KnownLatency), typeof(AllCallsFail), typeof(ChangingLatency), typeof(FailsAfterAwait), typeof(HangsInACall), typeof(UsesIterationSetup), typeof(SlowerThanItsLimit), typeof(FailsOnceInAWhile), typeof(HasASettingOutOfRange), typeof(HangsButMayBeAbandoned), typeof(RampsUp), typeof(ArrivesAtARate), typeof(CannotKeepUp), typeof(HasANaNSetting), typeof(AnalyzesLaunchVariance), typeof(CleanupThrows)], config).Single();
         LeftoverResultFiles = ResultFiles().Except(resultFilesBefore).ToArray();
     }
 
@@ -41,12 +41,15 @@ public sealed class BenchmarkRun : IDisposable
     public BenchmarkReport Load(string method) => Report(method, job => job.StartsWith("Load-", StringComparison.Ordinal));
 
     /// <summary>What the summary table shows in the Top error column for a method's load row.</summary>
-    public string TopError(string method)
+    public string TopError(string method) => TopError(Load(method));
+
+    /// <summary>What the summary table shows in the Top error column for a report's row.</summary>
+    public string TopError(BenchmarkReport report)
     {
         var table = Summary.Table;
         var column = Array.IndexOf(table.FullHeader, "Top error");
         Assert.True(column >= 0, $"No Top error column.{Environment.NewLine}{Log}");
-        return table.FullContent[Summary.Reports.ToList().IndexOf(Load(method))][column];
+        return table.FullContent[Summary.Reports.ToList().IndexOf(report)][column];
     }
 
     public BenchmarkReport Micro(string method) => Report(method, job => !job.StartsWith("Load-", StringComparison.Ordinal));

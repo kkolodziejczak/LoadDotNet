@@ -46,11 +46,13 @@ public class Shop
 - A setup that throws, or calls `Load.Fail`, fails the case. The log says why:
   `LoadDotNet: [WorkerSetup] failed, so the case has no result: 16 × HttpRequestException: Connection refused`.
 - When the case ends, before `[GlobalCleanup]`, LoadDotNet disposes every value still kept that is `IDisposable` or
-  `IAsyncDisposable`, once however many workers keep it. Do not keep a value there that something else still uses
-  after that. A value you replace by setting `Value` again is no longer kept: dispose it yourself.
-- A worker stuck in a call past `DrainTimeoutSeconds` keeps its state, since the call may still use it: its values are
-  never disposed, nor is a value another worker shares with it. When `AllowAbandonedWorkers` lets the case go on, the
-  next phase gets a new worker in its place, set up again.
+  `IAsyncDisposable`, the newest first, and once however many workers keep it; equal copies of a struct count as one.
+  It does so when the case fails too. A value that throws is reported and fails the case; the others are still
+  disposed. Do not keep a value there that something else still uses after that. A value you replace by setting
+  `Value` again is no longer kept: dispose it yourself.
+- A worker stuck in a call past `DrainTimeoutSeconds` keeps its state, since the call may still use it. Its call may
+  use any value, its own or another worker's, so once a worker was abandoned no value is disposed, and the log says
+  so. When `AllowAbandonedWorkers` lets the case go on, the next phase gets a new worker in its place, set up again.
 
 `WorkerLocal<T>.Value` exists only for a load job's workers. Reading it in a micro-benchmark job or in `[GlobalSetup]`
 throws, and so does reading it before the worker set it. Micro-benchmark jobs do not run `[WorkerSetup]`.

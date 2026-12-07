@@ -78,7 +78,7 @@ public sealed class LoadPhaseResult
         var seconds = (int)Math.Ceiling(profile.Duration.TotalSeconds);
         var timeline = Enumerable.Range(0, seconds).Select(second => SumOfSecond(recorders, second)).ToArray();
         return new LoadPhaseResult(profile.Duration, profile.RampUp, elapsed, abandonedWorkers, offered, dropped, recorders.Sum(recorder => recorder.Errors),
-            ErrorTally.Merge(recorders.Select(recorder => recorder.ErrorReasons)), recorders.Sum(recorder => recorder.SteadyOperations), latency, timeline);
+            ErrorTally.Merge([.. recorders.Select(recorder => recorder.ErrorReasons)]), recorders.Sum(recorder => recorder.SteadyOperations), latency, timeline);
     }
 
     private static TimelineSecond SumOfSecond(WorkerRecorder[] recorders, int second) =>

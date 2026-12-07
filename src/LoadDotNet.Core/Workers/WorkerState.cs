@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using LoadDotNet.Core.Recording;
 
 namespace LoadDotNet.Core.Workers;
 
@@ -85,14 +86,16 @@ public sealed class WorkerState
     internal void MakeCurrent() => CurrentState.Value = this;
 
     /// <summary>
-    /// The reason the call that just returned gave for failing, or null; the next call starts without one. Runs after
-    /// every call, so a call that gave no reason costs one read.
+    /// Why the call that just returned failed, or null: the reason it gave, else what it threw. The exception is read
+    /// only when the call gave no reason, since reading a custom exception's message can be slow. The next call starts
+    /// without a reason. Runs after every call, so a call that neither gave a reason nor threw costs one read.
     /// </summary>
-    // Stryker disable once Conditional : always exchanging gives the same result; the read only spares calls that gave no reason the cost.
-    internal string? TakeFailure() => Volatile.Read(ref _failure) is null ? null : Interlocked.Exchange(ref _failure, null);
+    /// <param name="thrown">What the call threw, or null.</param>
+    internal string? FailureOf(Exception? thrown) =>
+        TakeReason() ?? (thrown is null ? null : ErrorTally.ReasonOf(thrown));
 
-    /// <summary>Every value kept.</summary>
-    internal IEnumerable<object?> Values => Volatile.Read(ref _values).Select(entry => entry.Box.Value);
+    // Stryker disable once Conditional : always exchanging gives the same result; the read only spares calls that gave no reason the cost.
+    private string? TakeReason() => Volatile.Read(ref _failure) is null ? null : Interlocked.Exchange(ref _failure, null);
 
     /// <summary>Every value kept, and forgets them. Under the lock that adds values, so none added meanwhile is lost.</summary>
     internal object?[] TakeValues()

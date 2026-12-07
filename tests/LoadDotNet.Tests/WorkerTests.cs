@@ -63,6 +63,70 @@ public class WorkerTests(BenchmarkRun run)
         Assert.Matches(@"LoadDotNet: OverridesItsSetupWithAsyncVoid\.CallsAfterAnAsyncVoidOverride: .* has a \[WorkerSetup\] method, LogIn, that cannot run: .*not async void", run.Log);
     }
 
+    [Theory]
+    [InlineData("HasAStaticWorkerSetup", "CallsWithAStaticSetup")]
+    [InlineData("HasAPrivateWorkerSetup", "CallsWithAPrivateSetup")]
+    [InlineData("HasAGenericWorkerSetup", "CallsWithAGenericSetup")]
+    [InlineData("HasAWorkerSetupThatReturnsAValue", "CallsWithASetupThatReturnsAValue")]
+    public void A_setup_method_of_any_shape_a_worker_cannot_call_is_rejected(string type, string method)
+    {
+        var report = run.Load(method);
+
+        Assert.False(report.Success);
+        Assert.Matches($@"LoadDotNet: {type}\.{method}: .* has a \[WorkerSetup\] method, LogIn, that cannot run", run.Log);
+    }
+
+    [Fact]
+    public void A_class_with_two_setup_methods_is_rejected()
+    {
+        var report = run.Load("CallsWithTwoSetups");
+
+        Assert.False(report.Success);
+        Assert.Matches(@"LoadDotNet: HasTwoWorkerSetups\.CallsWithTwoSetups: .* has more than one \[WorkerSetup\] method \((LogIn, LoadCart|LoadCart, LogIn)\)", run.Log);
+    }
+
+    [Fact]
+    public void Setting_up_a_worker_is_never_timed()
+    {
+        var report = run.Load("CallsAfterASlowLogin");
+
+        Assert.True(report.Success, run.Log); // a 300 ms login, a 100 ms limit on p99
+    }
+
+    [Fact]
+    public void The_values_workers_kept_are_disposed_when_the_case_fails_too()
+    {
+        var report = run.Load("RefusedAfterLogIn");
+
+        Assert.False(report.Success);
+        Assert.Contains("// FailsAfterSetUp: [GlobalCleanup] found 2 of 2 sessions disposed.", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_case_with_a_stuck_worker_still_shows_why_the_other_calls_failed()
+    {
+        var report = run.Load("FailsBesideAStuckWorker");
+
+        Assert.False(report.Success);
+        Assert.Matches(@"// LoadDotNet: errors: [\d,]+ × InvalidOperationException: Busy \| retry\.", run.Log);
+        Assert.Matches(@"^[\d,]+ × InvalidOperationException: Busy ¦ retry\.$", run.TopError("FailsBesideAStuckWorker"));
+    }
+
+    [Fact]
+    public void No_value_is_disposed_once_a_worker_was_abandoned_since_its_call_may_still_use_it()
+    {
+        Assert.Contains("// LoadDotNet: no WorkerLocal value is disposed: a worker abandoned in a call may still use any of them.", run.Log, StringComparison.Ordinal);
+        Assert.DoesNotContain("// HangsWhileOthersFail: a session was disposed.", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_case_that_has_no_report_shows_no_top_error_rather_than_none() =>
+        Assert.Equal("NA", run.TopError("NeverCalled"));
+
+    [Fact]
+    public void A_failure_outside_a_worker_still_needs_a_reason() =>
+        Assert.Throws<ArgumentException>(() => Load.Fail(" "));
+
     [Fact]
     public void A_worker_local_value_is_only_there_inside_a_load_job()
     {

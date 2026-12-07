@@ -8,7 +8,7 @@ namespace LoadDotNet.Core.Recording;
 /// <see cref="MaxReasons"/> reasons, so messages that differ in every call (an id, a time) cannot fill the memory. Once
 /// it is full, a new reason takes the place of the least common one (the Space-Saving algorithm): a reason that fails
 /// more than one call in <see cref="MaxReasons"/> is always held, however many others came first. Each reported count
-/// is the calls that failed for the reason while it was held: exact for a reason never replaced, and never more than
+/// is the calls that failed for the reason while it was held: exact until a reason is replaced, and never more than
 /// the truth. The worker still counts every error; the errors no count holds show as the difference.
 /// </summary>
 internal sealed class ErrorTally
@@ -16,7 +16,18 @@ internal sealed class ErrorTally
     public const int MaxReasons = 64;
     public const int MaxReasonLength = 200;
 
+    /// <summary>
+    /// How much of a reason is read: enough for <see cref="MaxReasonLength"/> characters once white space is laid out,
+    /// so a failed call that gives a whole response body costs no more than one with a short message.
+    /// </summary>
+    private const int MaxReadLength = 4 * MaxReasonLength;
+
+    // Stryker disable once Arithmetic : the last characters, U+FFFE and U+FFFF, are neither white space nor control characters.
+    private static readonly char[] Separators =
+        [.. Enumerable.Range(0, char.MaxValue + 1).Select(code => (char)code).Where(c => char.IsWhiteSpace(c) || char.IsControl(c))];
+
     private readonly Dictionary<string, Held> _held = new(StringComparer.Ordinal);
+    private bool _replacedAny;
 
     /// <summary>
     /// The reason of a call that threw: the exception's type and message. An exception whose message cannot be read
@@ -54,28 +65,43 @@ internal sealed class ErrorTally
     {
         var least = _held.MinBy(held => held.Value.Rank);
         _held.Remove(least.Key);
+        _replacedAny = true;
         return least.Value.Rank;
     }
 
-    /// <summary>The reasons of every tally, the most common first; reasons that read the same are counted together.</summary>
-    public static IReadOnlyList<ErrorCount> Merge(IEnumerable<ErrorTally> tallies) =>
-        tallies
+    /// <summary>
+    /// The reasons of every tally, the most common first; reasons that read the same are counted together. Once any
+    /// tally replaced a reason, every count is a lower bound: the replaced reason's calls may belong to any of them.
+    /// </summary>
+    public static IReadOnlyList<ErrorCount> Merge(IReadOnlyCollection<ErrorTally> tallies)
+    {
+        var atLeast = tallies.Any(tally => tally._replacedAny);
+        return tallies
             .SelectMany(tally => tally._held)
             .GroupBy(held => held.Key, held => held.Value.Count, StringComparer.Ordinal)
-            .Select(reason => new ErrorCount(reason.Key, reason.Sum()))
+            .Select(reason => new ErrorCount(reason.Key, reason.Sum(), atLeast))
             .OrderByDescending(count => count.Count)
             .ThenBy(count => count.Reason, StringComparer.Ordinal)
             .ToArray();
+    }
 
     /// <summary>
-    /// The reason on one line: runs of white space become one space, and a reason longer than
-    /// <see cref="MaxReasonLength"/> ends in "…", never in half a character. Only failed calls pay for it.
+    /// The reason on one line: runs of white space and control characters become one space, and a reason longer than
+    /// <see cref="MaxReasonLength"/> ends in "…", never in half a character. Only failed calls pay for it, and for no
+    /// more than <see cref="MaxReadLength"/> characters.
     /// </summary>
     private static string OneLine(string reason)
     {
-        var line = string.Join(' ', reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        if (line.Length <= MaxReasonLength) return line;
-        var kept = char.IsHighSurrogate(line[MaxReasonLength - 2]) ? MaxReasonLength - 2 : MaxReasonLength - 1;
+        var unread = reason.Length > MaxReadLength;
+        var line = string.Join(' ', (unread ? reason[..MaxReadLength] : reason).Split(Separators, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length <= MaxReasonLength && !unread ? line : Cut(line);
+    }
+
+    /// <summary>The start of a line that goes on, ending in "…" within <see cref="MaxReasonLength"/> characters.</summary>
+    private static string Cut(string line)
+    {
+        var kept = Math.Min(line.Length, MaxReasonLength - 1);
+        if (kept > 0 && char.IsHighSurrogate(line[kept - 1])) kept--;
         return string.Concat(line.AsSpan(0, kept), "…");
     }
 

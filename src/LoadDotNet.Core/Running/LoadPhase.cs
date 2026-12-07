@@ -174,7 +174,7 @@ public sealed class LoadPhase
                 continue;
             }
             if (!worker.TryEnter()) return;
-            string? thrown = null;
+            Exception? thrown = null;
             try
             {
                 // Awaited here rather than in a helper: one state machine per worker, no allocation per call.
@@ -183,7 +183,7 @@ public sealed class LoadPhase
             }
             catch (Exception exception)
             {
-                thrown = ErrorTally.ReasonOf(exception);
+                thrown = exception;
             }
             Record(worker, window, thrown);
             worker.Leave();
@@ -200,8 +200,8 @@ public sealed class LoadPhase
         return true;
     }
 
-    /// <summary>Makes the call; the reason of what it threw, or null when it threw nothing.</summary>
-    private static string? Thrown(Action call)
+    /// <summary>Makes the call; what it threw, or null when it threw nothing.</summary>
+    private static Exception? Thrown(Action call)
     {
         try
         {
@@ -210,7 +210,7 @@ public sealed class LoadPhase
         }
         catch (Exception exception)
         {
-            return ErrorTally.ReasonOf(exception);
+            return exception;
         }
     }
 
@@ -218,11 +218,11 @@ public sealed class LoadPhase
     /// Records the call that just returned: its second and its latency both count from when it was due. It failed when it
     /// gave a reason through its worker's state, which counts first, or threw.
     /// </summary>
-    private void Record(Worker worker, Window window, string? thrown)
+    private void Record(Worker worker, Window window, Exception? thrown)
     {
         var ended = _time.GetTimestamp();
         var due = worker.Cursor.Due;
-        var failure = worker.State.TakeFailure() ?? thrown;
+        var failure = worker.State.FailureOf(thrown);
         worker.Recorder.Record(due - window.Start, (long)((ended - due) * _nanosecondsPerTick), failure);
     }
 

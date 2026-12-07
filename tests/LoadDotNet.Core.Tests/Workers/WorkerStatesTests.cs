@@ -192,33 +192,102 @@ public class WorkerStatesTests
             state.SetValue(new object(), new Disposable(fails: true));
         }));
 
-        var thrown = Assert.Throws<AggregateException>(workers.DisposeValues);
+        var failures = workers.DisposeValues();
 
-        Assert.StartsWith("Disposing values that workers kept failed.", thrown.Message, StringComparison.Ordinal);
-        Assert.Equal(2, thrown.InnerExceptions.Count);
+        Assert.Equal([new ErrorCount("InvalidOperationException: dispose failed", 2)], failures);
+        Assert.Equal(2, own.Count);
         Assert.All(own, value => Assert.Equal(1, value.Disposals));
     }
 
     [Fact]
-    public void A_value_an_abandoned_worker_also_keeps_is_not_disposed_while_its_call_may_still_use_it()
+    public void Once_a_worker_was_abandoned_no_value_is_disposed_since_its_call_may_still_use_any_of_them()
     {
-        var workers = new WorkerStates(1);
+        var workers = new WorkerStates(2);
         var shared = new Disposable();
-        var own = new Disposable();
-        var setup = new Workload.Sync(() => WorkerState.Current!.SetValue(_key, shared));
-        workers.SetUp(setup);
-        new LoadPhase(StuckInItsFirstCall(), new LoadProfile(1, TimeSpan.FromMilliseconds(50)) { DrainTimeout = TimeSpan.Zero }, workers: workers)
+        var own = new ConcurrentBag<Disposable>();
+        workers.SetUp(new Workload.Sync(() => WorkerState.Current!.SetValue(_key, shared)));
+        new LoadPhase(StuckInItsFirstCall(), new LoadProfile(2, TimeSpan.FromMilliseconds(50)) { DrainTimeout = TimeSpan.Zero }, workers: workers)
             .Run(TestContext.Current.CancellationToken);
         workers.SetUp(new Workload.Sync(() =>
         {
             WorkerState.Current!.SetValue(_key, shared);
-            WorkerState.Current.SetValue(new object(), own);
+            WorkerState.Current.SetValue(new object(), Track(own, new Disposable()));
         }));
 
         workers.DisposeValues();
 
         Assert.Equal(0, shared.Disposals);
-        Assert.Equal(1, own.Disposals);
+        Assert.NotEmpty(own);
+        Assert.All(own, value => Assert.Equal(0, value.Disposals));
+    }
+
+    [Fact]
+    public void A_struct_that_several_workers_keep_is_disposed_once()
+    {
+        var workers = new WorkerStates(3);
+        var resource = new Disposable();
+        var session = new Session(resource);
+        workers.SetUp(new Workload.Sync(() => WorkerState.Current!.SetValue(_key, session)));
+
+        workers.DisposeValues();
+
+        Assert.Equal(1, resource.Disposals);
+    }
+
+    [Fact]
+    public void Objects_that_are_equal_but_not_the_same_are_each_disposed()
+    {
+        var workers = new WorkerStates(2);
+        var resource = new Disposable();
+        workers.SetUp(new Workload.Sync(() => WorkerState.Current!.SetValue(_key, new Connection("db", resource))));
+
+        workers.DisposeValues();
+
+        Assert.Equal(2, resource.Disposals);
+    }
+
+    [Fact]
+    public void A_value_whose_disposal_disposes_the_values_again_is_still_disposed_once()
+    {
+        var workers = new WorkerStates(2);
+        var shared = new Disposable(onDispose: () => workers.DisposeValues());
+        workers.SetUp(new Workload.Sync(() => WorkerState.Current!.SetValue(_key, shared)));
+
+        workers.DisposeValues();
+
+        Assert.Equal(1, shared.Disposals);
+    }
+
+    [Fact]
+    public void A_worker_s_values_are_disposed_newest_first()
+    {
+        var workers = new WorkerStates(1);
+        var disposed = new List<string>();
+        workers.SetUp(new Workload.Sync(() =>
+        {
+            WorkerState.Current!.SetValue(new object(), new Disposable(onDispose: () => disposed.Add("connection")));
+            WorkerState.Current.SetValue(new object(), new Disposable(onDispose: () => disposed.Add("session on it")));
+        }));
+
+        workers.DisposeValues();
+
+        Assert.Equal(["session on it", "connection"], disposed);
+    }
+
+    [Fact]
+    public void A_setup_that_gave_a_reason_before_it_threw_is_reported_without_reading_the_exception()
+    {
+        var workers = new WorkerStates(1);
+        var thrown = new CountingException();
+
+        var failures = workers.SetUp(new Workload.Sync(() =>
+        {
+            WorkerState.Current!.Fail("HTTP 401");
+            throw thrown;
+        }));
+
+        Assert.Equal([new ErrorCount("HTTP 401", 1)], failures);
+        Assert.Equal(0, thrown.MessageReads);
     }
 
     [Fact]
@@ -288,15 +357,28 @@ public class WorkerStatesTests
         return value;
     }
 
-    private sealed class Disposable(bool fails = false) : IDisposable
+    private sealed class Disposable(bool fails = false, Action? onDispose = null) : IDisposable
     {
         public int Disposals { get; private set; }
 
         public void Dispose()
         {
             Disposals++;
+            onDispose?.Invoke();
             if (fails) throw new InvalidOperationException("dispose failed");
         }
+    }
+
+    /// <summary>An object equal to any other with the same name and resource, as a record is.</summary>
+    private sealed record Connection(string Name, Disposable Resource) : IDisposable
+    {
+        public void Dispose() => Resource.Dispose();
+    }
+
+    /// <summary>A value type that owns a resource: every copy of it disposes the same resource.</summary>
+    private readonly struct Session(Disposable resource) : IDisposable
+    {
+        public void Dispose() => resource.Dispose();
     }
 
     private sealed class AsyncDisposable : IAsyncDisposable

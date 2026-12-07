@@ -1,4 +1,5 @@
 using System.Globalization;
+using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Reporting;
 using LoadDotNet.Core.Running;
 using LoadDotNet.Core.Tests.TestDoubles;
@@ -136,9 +137,9 @@ public class LoadReportTests
     [Fact]
     public void A_reader_ignores_what_it_does_not_know()
     {
-        const string fromNewerWriter = """{"Version":2,"Metrics":{"LoadDotNet.P50":5,"LoadDotNet.Future":1},"Timeline":[1,2]}""";
+        const string withUnknownParts = """{"Version":2,"Metrics":{"LoadDotNet.P50":5,"LoadDotNet.Future":1},"Timeline":[1,2]}""";
 
-        Assert.True(LoadReport.TryParse(fromNewerWriter, out var read));
+        Assert.True(LoadReport.TryParse(withUnknownParts, out var read));
         Assert.Equal(5, read.Metrics["LoadDotNet.P50"]);
     }
 
@@ -184,13 +185,42 @@ public class LoadReportTests
         Assert.Equal(report.ErrorReasons, read.ErrorReasons);
     }
 
-    [Theory]
-    [InlineData("""{"Version":1,"Metrics":{"LoadDotNet.Errors":0}}""")]
-    [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":0},"ErrorReasons":null}""")]
-    public void A_report_without_reasons_reads_as_one_with_none(string json)
+    [Fact]
+    public void A_report_that_lists_no_reasons_reads_as_one_with_none()
     {
-        Assert.True(LoadReport.TryParse(json, out var read));
+        Assert.True(LoadReport.TryParse("""{"Version":2,"Metrics":{"LoadDotNet.Errors":0}}""", out var read));
         Assert.Empty(read.ErrorReasons);
+    }
+
+    [Fact]
+    public void Reasons_that_cover_every_failure_read_without_a_sum()
+    {
+        Assert.Equal("2 × HTTP 503; 1 × HTTP 500", LoadReport.DescribeReasons([new ErrorCount("HTTP 503", 2), new ErrorCount("HTTP 500", 1)], failures: 3));
+    }
+
+    [Fact]
+    public void Exact_counts_sum_the_rest_exactly()
+    {
+        Assert.Equal("2 × HTTP 503; 1 × other reasons", LoadReport.DescribeReasons([new ErrorCount("HTTP 503", 2)], failures: 3));
+    }
+
+    [Fact]
+    public void One_lower_bound_among_the_reasons_makes_the_sum_an_upper_bound()
+    {
+        var reasons = new[] { new ErrorCount("HTTP 503", 2), new ErrorCount("HTTP 500", 1, AtLeast: true) };
+
+        Assert.Equal("2 × HTTP 503; ≥ 1 × HTTP 500; up to 1 × other reasons", LoadReport.DescribeReasons(reasons, failures: 4));
+    }
+
+    [Fact]
+    public void A_report_whose_counts_are_lower_bounds_says_so_and_sums_the_rest_as_at_most()
+    {
+        var report = new LoadReport(LoadReport.CurrentVersion, new Dictionary<string, double> { ["LoadDotNet.Errors"] = 100 })
+        {
+            ErrorReasons = [new ErrorCount("HTTP 503", 60, AtLeast: true), new ErrorCount("HTTP 500", 30, AtLeast: true)],
+        };
+
+        Assert.Equal("≥ 60 × HTTP 503; ≥ 30 × HTTP 500; up to 10 × other reasons", report.DescribeErrors());
     }
 
     [Theory]
@@ -200,6 +230,11 @@ public class LoadReportTests
     [InlineData("[]")]
     [InlineData("{}")]
     [InlineData("""{"Metrics":{"LoadDotNet.P50":"fast"}}""")]
+    [InlineData("""{"Version":1,"Metrics":{"LoadDotNet.Errors":0}}""")]
+    [InlineData("""{"Version":3,"Metrics":{"LoadDotNet.Errors":0}}""")]
+    [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":0},"ErrorReasons":null}""")]
+    [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[null]}""")]
+    [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[{"Count":1}]}""")]
     public void Unreadable_input_is_reported_not_thrown(string? json) =>
         Assert.False(LoadReport.TryParse(json, out _));
 
