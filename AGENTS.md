@@ -3,6 +3,12 @@
 What is done, what comes next and what was decided: [PLAN.md](PLAN.md). Read it before starting work, and update it in
 the commit that finishes an item.
 
+## Compatibility
+
+LoadDotNet is in alpha and has no users to protect yet. Break public APIs, attributes, report formats and behaviour
+whenever that gives a better design: no compatibility overloads, shims or deprecation steps. This holds until the first
+release without a prerelease label; then this section changes.
+
 ## Releasing
 
 A release is a version tag whose number matches the package version, which `Directory.Build.props` builds from
