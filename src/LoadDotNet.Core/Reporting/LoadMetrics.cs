@@ -16,11 +16,14 @@ public static class LoadMetrics
         Percentile("LoadDotNet.P99", "p99", "99th percentile latency of one call under load", 99, 3),
         new(new("LoadDotNet.Max", "Max", "Slowest successful call under load", MetricUnit.Nanoseconds, false, 4),
             source => source.Result.LatencyNanoseconds.Max),
-        new(new("LoadDotNet.Errors", "Errors", "Calls that failed; counted, not timed", MetricUnit.Count, false, 5),
+        new(new(ErrorsId, "Errors", "Calls that failed; counted, not timed", MetricUnit.Count, false, 5),
             source => source.Result.Errors),
         new(new("LoadDotNet.Dropped", "Dropped", "Open model: calls due but never made: the queue was full, the pacer could not keep up, or the phase was over first", MetricUnit.Count, false, 6),
             source => source.Result.Dropped),
     ];
+
+    /// <summary>Id of the metric that counts failed calls.</summary>
+    public const string ErrorsId = "LoadDotNet.Errors";
 
     /// <summary>Every metric, in report order.</summary>
     public static IReadOnlyList<MetricDefinition> All => Catalog.Select(metric => metric.Definition).ToArray();

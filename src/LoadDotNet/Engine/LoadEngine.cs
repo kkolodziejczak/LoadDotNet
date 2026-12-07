@@ -131,7 +131,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         if (result.Operations == result.Errors) return NoSuccess(result);
 
         var report = LoadReport.From(result, OperationsPerInvoke);
-        Host.WriteLine($"// LoadDotNet: {report.Describe()}");
+        Log(report);
         if (BrokenLimits(result, settings)) return NoResults;
         ProcessChannel.WriteReport(report);
         var operations = Math.Max(result.Operations * OperationsPerInvoke, 1);
@@ -139,6 +139,13 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
             parameters.MeasureExtraStats ? window.Gc(operations) : GcStats.Empty,
             parameters.MeasureExtraStats ? window.Threading(operations) : ThreadingStats.Empty,
             Measurements.ExceptionFrequency(result, OperationsPerInvoke));
+    }
+
+    /// <summary>The numbers of the measured phase, and why calls failed, logged even when a limit then fails the case.</summary>
+    private void Log(LoadReport report)
+    {
+        Host.WriteLine($"// LoadDotNet: {report.Describe()}");
+        if (report.DescribeErrors() is { } errors) Host.WriteLine($"// LoadDotNet: errors: {errors}");
     }
 
     /// <summary>
@@ -165,7 +172,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     /// </summary>
     private RunResults NoSuccess(LoadPhaseResult result) => Fail(result.Operations == 0
         ? "no call completed in the measured window."
-        : string.Create(CultureInfo.InvariantCulture, $"all {result.Operations:N0} calls failed."));
+        : string.Create(CultureInfo.InvariantCulture, $"all {result.Operations:N0} calls failed. Most often: {result.ErrorReasons[0]}"));
 
     /// <summary>Reports every limit the measured window broke; true when there was one.</summary>
     private bool BrokenLimits(LoadPhaseResult result, LoadTestSettings settings)

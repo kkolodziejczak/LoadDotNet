@@ -37,7 +37,7 @@ Every setting has a default, so you only set what you want to change. To hold a 
 
 ## What you get
 
-Each load job adds `Ops/s`, `p50`, `p90`, `p99`, `Max`, `Errors`, and (for the open model) `Dropped` to BenchmarkDotNet's summary table and exporters. A broken limit fails the case, including any failed call or dropped arrival by default, and `LoadTests.ExitCode` returns `1`.
+Each load job adds `Ops/s`, `p50`, `p90`, `p99`, `Max`, `Errors`, (for the open model) `Dropped`, and (when calls failed) `Top error` to BenchmarkDotNet's summary table and exporters. A broken limit fails the case, including any failed call or dropped arrival by default, and `LoadTests.ExitCode` returns `1`.
 
 ## Documentation
 

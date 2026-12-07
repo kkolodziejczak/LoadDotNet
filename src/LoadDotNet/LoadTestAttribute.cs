@@ -9,8 +9,8 @@ namespace LoadDotNet;
 
 /// <summary>
 /// Runs [Benchmark] methods under concurrent load as an extra BenchmarkDotNet job, and adds Ops/s, p50, p90, p99,
-/// Max, Errors and (open model) Dropped columns to the summary; Mean becomes the mean latency of one operation under
-/// load.
+/// Max, Errors, (open model) Dropped and, when calls failed, Top error columns to the summary; Mean becomes the mean
+/// latency of one operation under load.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -143,7 +143,7 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
     /// </summary>
     public string? Name { get; set; }
 
-    /// <summary>The load job and the diagnoser that reports its results.</summary>
+    /// <summary>The load job, the diagnoser that reports its results, and the column with the most common reason for errors.</summary>
     public IConfig Config
     {
         get
@@ -153,7 +153,7 @@ public sealed class LoadTestAttribute : Attribute, IConfigSource
                 .WithEngineFactory(new LoadEngineFactory(settings))
                 .WithOutlierMode(OutlierMode.DontRemove)
                 .Freeze();
-            return ManualConfig.CreateEmpty().AddJob(job).AddDiagnoser(LoadDiagnoser.Instance);
+            return ManualConfig.CreateEmpty().AddJob(job).AddDiagnoser(LoadDiagnoser.Instance).AddColumn(TopErrorColumn.Instance);
         }
     }
 

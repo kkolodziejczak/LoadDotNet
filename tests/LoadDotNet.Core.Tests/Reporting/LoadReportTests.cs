@@ -1,6 +1,8 @@
+using System.Globalization;
 using LoadDotNet.Core.Reporting;
 using LoadDotNet.Core.Running;
 using LoadDotNet.Core.Tests.TestDoubles;
+using LoadDotNet.Core.Workloads;
 
 namespace LoadDotNet.Core.Tests.Reporting;
 
@@ -140,6 +142,57 @@ public class LoadReportTests
         Assert.Equal(5, read.Metrics["LoadDotNet.P50"]);
     }
 
+    [Fact]
+    public void A_report_lists_the_five_most_common_reasons_for_errors()
+    {
+        var report = LoadReport.From(FailingWith(reasons: 7), operationsPerInvoke: 1);
+
+        Assert.Equal(["reason 0", "reason 1", "reason 2", "reason 3", "reason 4"], report.ErrorReasons.Select(reason => reason.Reason[^8..]));
+    }
+
+    [Fact]
+    public void The_errors_read_most_common_first_with_the_rest_summed_up()
+    {
+        var report = LoadReport.From(FailingWith(reasons: 7), operationsPerInvoke: 1);
+
+        var listed = report.ErrorReasons.Sum(reason => reason.Count);
+        Assert.Equal(
+            string.Create(CultureInfo.InvariantCulture, $"{string.Join("; ", report.ErrorReasons)}; {report.Metrics["LoadDotNet.Errors"] - listed:N0} × other reasons"),
+            report.DescribeErrors());
+    }
+
+    [Fact]
+    public void The_errors_of_a_report_with_one_reason_read_as_that_reason()
+    {
+        var report = LoadReport.From(OneSecondOfCalls(failEvery: 4), operationsPerInvoke: 1);
+
+        Assert.Equal("2,500 × InvalidOperationException: planned failure", report.DescribeErrors());
+    }
+
+    [Fact]
+    public void A_report_without_errors_describes_none()
+    {
+        Assert.Null(LoadReport.From(OneSecondOfCalls(), operationsPerInvoke: 1).DescribeErrors());
+    }
+
+    [Fact]
+    public void The_reasons_survive_the_trip_through_json()
+    {
+        var report = LoadReport.From(FailingWith(reasons: 3), operationsPerInvoke: 1);
+
+        Assert.True(LoadReport.TryParse(report.ToJson(), out var read));
+        Assert.Equal(report.ErrorReasons, read.ErrorReasons);
+    }
+
+    [Theory]
+    [InlineData("""{"Version":1,"Metrics":{"LoadDotNet.Errors":0}}""")]
+    [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":0},"ErrorReasons":null}""")]
+    public void A_report_without_reasons_reads_as_one_with_none(string json)
+    {
+        Assert.True(LoadReport.TryParse(json, out var read));
+        Assert.Empty(read.ErrorReasons);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -158,6 +211,23 @@ public class LoadReportTests
         var time = ManualTime.Ticking(TimeSpan.FromTicks(10));
         var profile = new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) };
         return new LoadPhase(new Calls(time).Taking(TimeSpan.FromMilliseconds(2)), profile, time).Run(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// One worker for a second, each call taking 100 µs and failing. Reason r of n comes up n - r times in every round, so
+    /// reason 0 is the most common.
+    /// </summary>
+    private static LoadPhaseResult FailingWith(int reasons)
+    {
+        var time = new ManualTime();
+        var round = Enumerable.Range(0, reasons).SelectMany(reason => Enumerable.Repeat($"reason {reason}", reasons - reason)).ToArray();
+        var calls = 0L;
+        var workload = new Workload.Sync(() =>
+        {
+            time.Advance(HundredMicroseconds);
+            throw new InvalidOperationException(round[calls++ % round.Length]);
+        });
+        return new LoadPhase(workload, new LoadProfile(1, TimeSpan.FromSeconds(1)), time).Run(TestContext.Current.CancellationToken);
     }
 
     /// <summary>One worker calling for the given window, each call taking 100 µs.</summary>

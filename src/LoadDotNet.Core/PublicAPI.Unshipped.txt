@@ -1,4 +1,13 @@
 #nullable enable
+LoadDotNet.Core.Recording.ErrorCount
+LoadDotNet.Core.Recording.ErrorCount.<Clone>$() -> LoadDotNet.Core.Recording.ErrorCount!
+LoadDotNet.Core.Recording.ErrorCount.Count.get -> long
+LoadDotNet.Core.Recording.ErrorCount.Count.init -> void
+LoadDotNet.Core.Recording.ErrorCount.Deconstruct(out string! Reason, out long Count) -> void
+LoadDotNet.Core.Recording.ErrorCount.Equals(LoadDotNet.Core.Recording.ErrorCount? other) -> bool
+LoadDotNet.Core.Recording.ErrorCount.ErrorCount(string! Reason, long Count) -> void
+LoadDotNet.Core.Recording.ErrorCount.Reason.get -> string!
+LoadDotNet.Core.Recording.ErrorCount.Reason.init -> void
 LoadDotNet.Core.Recording.LatencyHistogram
 LoadDotNet.Core.Recording.LatencyHistogram.Add(LoadDotNet.Core.Recording.LatencyHistogram! other) -> void
 LoadDotNet.Core.Recording.LatencyHistogram.Count.get -> long
@@ -22,7 +31,10 @@ LoadDotNet.Core.Reporting.LoadReport
 LoadDotNet.Core.Reporting.LoadReport.<Clone>$() -> LoadDotNet.Core.Reporting.LoadReport!
 LoadDotNet.Core.Reporting.LoadReport.Deconstruct(out int Version, out System.Collections.Generic.IReadOnlyDictionary<string!, double>! Metrics) -> void
 LoadDotNet.Core.Reporting.LoadReport.Describe() -> string!
+LoadDotNet.Core.Reporting.LoadReport.DescribeErrors() -> string?
 LoadDotNet.Core.Reporting.LoadReport.Equals(LoadDotNet.Core.Reporting.LoadReport? other) -> bool
+LoadDotNet.Core.Reporting.LoadReport.ErrorReasons.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.ErrorCount!>!
+LoadDotNet.Core.Reporting.LoadReport.ErrorReasons.init -> void
 LoadDotNet.Core.Reporting.LoadReport.LoadReport(int Version, System.Collections.Generic.IReadOnlyDictionary<string!, double>! Metrics) -> void
 LoadDotNet.Core.Reporting.LoadReport.Metrics.get -> System.Collections.Generic.IReadOnlyDictionary<string!, double>!
 LoadDotNet.Core.Reporting.LoadReport.Metrics.init -> void
@@ -67,6 +79,7 @@ LoadDotNet.Core.Running.LoadPhaseResult
 LoadDotNet.Core.Running.LoadPhaseResult.AbandonedWorkers.get -> int
 LoadDotNet.Core.Running.LoadPhaseResult.Dropped.get -> long?
 LoadDotNet.Core.Running.LoadPhaseResult.Elapsed.get -> System.TimeSpan
+LoadDotNet.Core.Running.LoadPhaseResult.ErrorReasons.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.ErrorCount!>!
 LoadDotNet.Core.Running.LoadPhaseResult.Errors.get -> long
 LoadDotNet.Core.Running.LoadPhaseResult.LatencyNanoseconds.get -> LoadDotNet.Core.Recording.LatencyHistogram!
 LoadDotNet.Core.Running.LoadPhaseResult.Offered.get -> long?
@@ -113,8 +126,13 @@ LoadDotNet.Core.Workloads.Workload.Sync.Sync(System.Action! Call) -> void
 LoadDotNet.Core.Workloads.Workload.Workload(LoadDotNet.Core.Workloads.Workload! original) -> void
 abstract LoadDotNet.Core.Thresholds.LoadThreshold.Check(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> string?
 abstract LoadDotNet.Core.Workloads.Workload.<Clone>$() -> LoadDotNet.Core.Workloads.Workload!
-const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 1 -> int
+const LoadDotNet.Core.Reporting.LoadMetrics.ErrorsId = "LoadDotNet.Errors" -> string!
+const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 2 -> int
+const LoadDotNet.Core.Reporting.LoadReport.MaxErrorReasons = 5 -> int
 const LoadDotNet.Core.Running.ArrivalRate.MaxPerSecond = 10000000 -> double
+override LoadDotNet.Core.Recording.ErrorCount.Equals(object? obj) -> bool
+override LoadDotNet.Core.Recording.ErrorCount.GetHashCode() -> int
+override LoadDotNet.Core.Recording.ErrorCount.ToString() -> string!
 override LoadDotNet.Core.Recording.TimelineSecond.GetHashCode() -> int
 override LoadDotNet.Core.Reporting.LoadReport.Equals(object? obj) -> bool
 override LoadDotNet.Core.Reporting.LoadReport.GetHashCode() -> int
@@ -145,6 +163,8 @@ override LoadDotNet.Core.Workloads.Workload.Sync.ToString() -> string!
 override LoadDotNet.Core.Workloads.Workload.ToString() -> string!
 override sealed LoadDotNet.Core.Workloads.Workload.Async.Equals(LoadDotNet.Core.Workloads.Workload? other) -> bool
 override sealed LoadDotNet.Core.Workloads.Workload.Sync.Equals(LoadDotNet.Core.Workloads.Workload? other) -> bool
+static LoadDotNet.Core.Recording.ErrorCount.operator !=(LoadDotNet.Core.Recording.ErrorCount? left, LoadDotNet.Core.Recording.ErrorCount? right) -> bool
+static LoadDotNet.Core.Recording.ErrorCount.operator ==(LoadDotNet.Core.Recording.ErrorCount? left, LoadDotNet.Core.Recording.ErrorCount? right) -> bool
 static LoadDotNet.Core.Recording.TimelineSecond.operator !=(LoadDotNet.Core.Recording.TimelineSecond left, LoadDotNet.Core.Recording.TimelineSecond right) -> bool
 static LoadDotNet.Core.Recording.TimelineSecond.operator ==(LoadDotNet.Core.Recording.TimelineSecond left, LoadDotNet.Core.Recording.TimelineSecond right) -> bool
 static LoadDotNet.Core.Reporting.LoadMetrics.All.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Reporting.MetricDefinition!>!

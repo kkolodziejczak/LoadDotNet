@@ -5,7 +5,7 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 
 | Group | Gives you | State |
 |---|---|---|
-| G1 | Measure one method or endpoint under load | slices 1 and 2 done, 3 to 5 left |
+| G1 | Measure one method or endpoint under load | slices 1 and 2 done, 3 in progress, 4 and 5 left |
 | G2 | Realistic traffic: a mix of user types, steps inside a visit | not started |
 | G3 | Observe and CI: HTTP metrics, OpenTelemetry, JUnit | not started |
 | G4 | Browser users (Playwright) | not started |
@@ -24,7 +24,7 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 
 - [ ] State per worker: its own client, its own login.
 - [ ] Mark a call as failed without throwing.
-- [ ] Reasons for errors in the report.
+- [x] Reasons for errors in the report: the log lists the five most common, a `Top error` column shows the first.
 - [ ] A fuller HTTP sample.
 
 ### Slice 4: load over time
@@ -93,13 +93,18 @@ Until then, one benchmark method can pick a visit at random, but its numbers are
 
 ## To decide
 
-- The order of slice 3, G2, and slices 4 and 5. Proposed: slice 3, then the mix, then slices 4 and 5, because the mix
-  builds on per-worker state, and stages should work for mixes too.
 - When to release slice 2 as `0.15.8-alpha.2`.
 - Whether to read the service's own time from a response header. Subtracting a constant for the network path is not
   planned: it would be wrong for percentiles.
 
 ## Decided
+
+- Order: slice 3, then the mix (G2), then slices 4 and 5: the mix builds on per-worker state, and stages should work
+  for mixes too.
+- State per worker: a `WorkerLocal<T>` field, filled by a `[WorkerSetup]` method that runs once per worker outside
+  every measured window. A worker keeps its state from the warmup into the measured phase.
+- A call fails without throwing through `Load.Fail("reason")`.
+- Reasons for errors: the five most common in the log, the first in a `Top error` summary column.
 
 - The version is BenchmarkDotNet's: 0.15.8 depends on exactly 0.15.8, and our own fixes add a fourth number.
 - .NET 10 only, out of process only, no dependency besides BenchmarkDotNet, and our own latency histogram.

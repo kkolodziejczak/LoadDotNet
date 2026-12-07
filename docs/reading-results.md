@@ -15,7 +15,7 @@ Here is real output from running `samples/LoadDotNet.Samples --filter *OrdersApi
 
 ## Load columns
 
-LoadDotNet adds seven columns in this order:
+LoadDotNet adds seven columns in this order, and an eighth, `Top error`, when calls failed:
 
 | Column | Meaning |
 |---|---|
@@ -26,6 +26,7 @@ LoadDotNet adds seven columns in this order:
 | `Max` | Slowest successful call under load. |
 | `Errors` | Number of calls that threw. Failed calls are counted here and excluded from latency percentiles. |
 | `Dropped` | Open model only: arrivals offered but never called, because every worker was busy and the queue was full, the pacer could not keep up, or the drain timeout ended the phase first. |
+| `Top error` | Shown only when a case in the summary had failed calls: the most common reason and how many calls failed for it, such as `2,500 × TimeoutException: too slow`. A reason is the exception's type and message. Long reasons are cut short; the log has the rest. |
 
 ## `Mean` and `Ratio` under load
 
@@ -37,19 +38,27 @@ BenchmarkDotNet prints `NA` when a column does not apply to a row, and `-` when 
 
 - `Dropped` shows `NA` on closed-model rows (the closed model never drops arrivals) and `-` on open-model rows when zero arrivals were dropped.
 - Micro-benchmark rows show `NA` in every load column, and BenchmarkDotNet's `Error` column shows `NA` on load rows.
-- `Errors` shows `-` when zero calls failed.
+- `Errors` shows `-` when zero calls failed, and so does `Top error`.
 - Very fast methods can also show `p50` as `-`. On Windows, a clock tick is 100 ns, so calls shorter than 100 ns measure as zero.
 
 ## `EngineFactory`
 
 BenchmarkDotNet displays the `EngineFactory` column whenever jobs use different engine settings. LoadDotNet prints each load job's settings there using the same property names as `[LoadTest]`, for example `Workers=4, TargetRps=10000, DurationSeconds=5, WarmupSeconds=1, RampUpSeconds=2` (or `Workers=16` when every other setting is at its default). That makes exported CSV, JSON, and Markdown tables self-describing even when you give jobs short custom names like `Smoke`.
 
-## The console log line
+## The console log lines
 
-For each load case, LoadDotNet writes a single summary line to the benchmark console log before checking limits:
+For each load case, LoadDotNet writes a summary line to the benchmark console log before checking limits:
 
 ```text
 // LoadDotNet: Ops/s 10,000, p50 100.351 µs, p90 100.863 µs, p99 101.375 µs, Max 549 µs, Errors 0, Dropped 0
 ```
 
-When a case fails a limit, BenchmarkDotNet drops its numbers from the final summary table, but this log line stays in the output above it so you can still inspect what the run measured.
+When calls failed, a second line lists why, the most common reason first. It shows up to five reasons and sums up the rest:
+
+```text
+// LoadDotNet: errors: 2,500 × TimeoutException: too slow; 12 × HttpRequestException: Connection refused
+```
+
+Each worker keeps up to 64 different reasons, so messages that change with every call, such as ones that contain an id, cannot fill the memory. Errors past those are still counted in `Errors`, and the log line sums them up as `other reasons`.
+
+When a case fails a limit, BenchmarkDotNet drops its numbers from the final summary table, but these log lines stay in the output above it so you can still inspect what the run measured.

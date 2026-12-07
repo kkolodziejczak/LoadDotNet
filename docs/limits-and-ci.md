@@ -12,7 +12,7 @@ In the open model, any dropped arrival fails the case (`MaxDroppedRatio = 0`) be
 
 If a worker is still inside a call when `DrainTimeoutSeconds` expires, the case fails (`AllowAbandonedWorkers = false`) and `[GlobalCleanup]` is skipped so cleanup does not race the stuck call. Setting `AllowAbandonedWorkers = true` reports the calls that finished instead, leaving the stuck workers' calls out (which makes latency look better than what actually happened). `[GlobalCleanup]` is still skipped.
 
-One rule cannot be relaxed: if a case finishes with zero successful calls, it always fails (`all N calls failed.` or `no call completed in the measured window.`) because there is no latency to report.
+One rule cannot be relaxed: if a case finishes with zero successful calls, it always fails (`all N calls failed. Most often: …` or `no call completed in the measured window.`) because there is no latency to report.
 
 ## What a failure looks like
 
@@ -20,7 +20,7 @@ When a limit breaks, BenchmarkDotNet marks the case as failed and the summary ta
 
 ```text
 LoadDotNet: p99 latency 1.002 ms is above the limit of 500 µs. (MaxP99Milliseconds = 0.5)
-LoadDotNet: 3 of 6,104 calls failed (0.05%), above the limit of 0%. (MaxErrorRatio = 0)
+LoadDotNet: 3 of 6,104 calls failed (0.05%), above the limit of 0%. Most often: 3 × HttpRequestException: Connection refused (MaxErrorRatio = 0)
 LoadDotNet: 412 of 500 arrivals were dropped (82.4%) because every worker was busy and the queue was full, the pacer could not keep up, or the phase was over first, above the limit of 0%. (MaxDroppedRatio = 0)
 ```
 

@@ -20,7 +20,7 @@ public class LimitTests(BenchmarkRun run)
         var report = run.Load("MostlyWorks");
 
         Assert.False(report.Success);
-        Assert.Matches(@"LoadDotNet: [\d,]+ of [\d,]+ calls failed \([\d.]+%\), above the limit of 0%\. \(MaxErrorRatio = 0\)", run.Log);
+        Assert.Matches(@"LoadDotNet: [\d,]+ of [\d,]+ calls failed \([\d.]+%\), above the limit of 0%\. Most often: [\d,]+ × InvalidOperationException: .+ \(MaxErrorRatio = 0\)", run.Log);
     }
 
     [Fact]
