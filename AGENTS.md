@@ -23,7 +23,8 @@ Steps:
 1. Set the version in `Directory.Build.props` and add `.github/release-notes/v<version>.md`; commit and push to
    `master`.
 2. Wait for CI on that commit to pass. Its "Release scripts" step checks the package and runs the draft step in
-   dry-run mode, so the release-only code is tested before the tag.
+   dry-run mode, so the release-only code is tested before the tag. CI does not run mutation testing on pushes; the
+   release run does, before signing, so a surviving mutant stops the release before the owner is asked to approve.
 3. Push the tag (`git tag -a v<version> -m "LoadDotNet <version>"`, then `git push origin v<version>`) and start the
    approval for the owner at once (below).
 4. When the run has drafted the release, tell the owner; they publish it. Follow the publish run to its end.

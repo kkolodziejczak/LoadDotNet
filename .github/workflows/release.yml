@@ -3,13 +3,13 @@ name: Release
 # One workflow, two triggers, so that nuget.org's trusted-publishing policy (which names this file) and
 # gh release-signing (which looks for release.yml) both find it:
 #
-#   - a version tag (v0.15.8; v0.15.8.1 for our own fixes; v0.15.8-alpha.1 for a prerelease) tests, packs and checks the package, signs both
-#     assemblies inside it and the package after the owner's approval (gh release-signing approve -Tag <tag>),
-#     verifies the signatures and drafts a GitHub release;
+#   - a version tag (v0.15.8; v0.15.8.1 for our own fixes; v0.15.8-alpha.1 for a prerelease) tests, packs and checks the package, runs
+#     mutation testing on the core, signs both assemblies inside it and the package after the owner's approval
+#     (gh release-signing approve -Tag <tag>), verifies the signatures and drafts a GitHub release;
 #   - publishing that draft pushes its signed package to nuget.org through trusted publishing: NuGet/login trades
 #     the job's GitHub OIDC token for a short-lived API key, so no key is stored.
 #
-# A manual run builds and checks an unsigned package only.
+# A manual run builds and checks an unsigned package, and runs mutation testing, only.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*", "v[0-9]+.[0-9]+.[0-9]+.[0-9]+-*"]
@@ -89,8 +89,38 @@ jobs:
           # Signing must be approved, and failed jobs rerun, within this window.
           retention-days: 7
 
-  sign:
+  # Pull requests do not run mutation testing (CI runs it weekly on master), so every release does, before the owner is
+  # asked to approve signing.
+  mutation:
+    name: Mutation testing (core)
     needs: build
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # actions/checkout cannot fetch from a SHA-256 repository, so check out with git directly.
+      - name: Check out
+        shell: bash
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch --quiet --depth=1 origin "${{ github.ref }}"
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Stryker
+        working-directory: tests/LoadDotNet.Core.Tests
+        run: dotnet stryker
+
+  sign:
+    needs: [build, mutation]
     if: github.ref_type == 'tag'
     uses: kkolodziejczak/gh-release-signing/.github/workflows/sign.yml@main
     secrets: inherit # without it the signing job sees no secrets, not even its environment's
