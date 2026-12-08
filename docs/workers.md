@@ -53,8 +53,8 @@ public class Shop
   the case; the others are still disposed. Do not keep a value there that something else still uses after that. A
   value you replace by setting `Value` again is no longer kept: dispose it yourself.
 - A worker stuck in a call past `DrainTimeoutSeconds` keeps its state, since the call may still use it. Its call may
-  use any value, its own or another worker's, so once a worker may still be inside a call, as after a stuck worker or
-  a phase that ended with an exception, no value is disposed, and the log says so. When `AllowAbandonedWorkers` lets
+  use any value, its own or another worker's, so once a worker was abandoned in a call, even by a phase that ended
+  with an exception, no value is disposed, and the log says so. When `AllowAbandonedWorkers` lets
   the case go on, the next phase gets a new worker in its place, set up again.
 
 `WorkerLocal<T>.Value` exists only for a load job's workers. Reading it in a micro-benchmark job or in `[GlobalSetup]`

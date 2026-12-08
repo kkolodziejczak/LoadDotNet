@@ -41,7 +41,6 @@ internal sealed class StartGate : IDisposable
     }
 
     /// <summary>Sends every worker that already arrived, or still will, home without a call.</summary>
-    // Stryker disable once Boolean : a worker let in instead finds an empty window and makes no call, and the phase throws anyway.
     public void Abort() => _opened.TrySetResult(false);
 
     public void Dispose() => _arrived.Dispose();

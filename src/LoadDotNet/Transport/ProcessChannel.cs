@@ -55,14 +55,18 @@ internal static class ProcessChannel
     /// <summary>Benchmark process: writes the report where the host asked for it. False, and why, when it cannot.</summary>
     public static bool TryWriteReport(LoadReport report, [NotNullWhen(false)] out string? problem)
     {
+        if (Environment.GetEnvironmentVariable(ResultFileVariable) is not { Length: > 0 } path)
+        {
+            problem = $"the report has nowhere to go: {ResultFileVariable} is not set.";
+            return false;
+        }
         problem = null;
-        if (Environment.GetEnvironmentVariable(ResultFileVariable) is not { Length: > 0 } path) return true;
         try
         {
             File.WriteAllText(path, report.ToJson());
             return true;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             problem = $"the report could not be written to {path}: {exception.Message}";
             return false;
@@ -75,9 +79,11 @@ internal static class ProcessChannel
     /// </summary>
     public static LoadReport? TakeReport(string path, out string? problem)
     {
-        if (Read(path, out problem) is not { } json) return null;
+        if (ReadAndDelete(path, out problem) is not { } json) return null;
         if (LoadReport.TryParse(json, out var report)) return report;
-        problem = $"its report could not be read: it is not a version {LoadReport.CurrentVersion} LoadDotNet report.";
+        problem = json.Length == 0
+            ? "its report could not be read: the file is empty."
+            : $"its report could not be read: it is cut short, or not a version {LoadReport.CurrentVersion} LoadDotNet report.";
         return null;
     }
 
@@ -85,7 +91,7 @@ internal static class ProcessChannel
     /// The text of a report file, which it then deletes; null when there is none, or it cannot be read. A file that
     /// cannot be deleted is left in the temp folder, and its text is still used.
     /// </summary>
-    private static string? Read(string path, out string? problem)
+    private static string? ReadAndDelete(string path, out string? problem)
     {
         problem = null;
         if (!File.Exists(path)) return null;
