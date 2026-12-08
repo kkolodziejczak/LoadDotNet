@@ -8,9 +8,9 @@ namespace LoadDotNet.Reporting;
 
 /// <summary>
 /// The most common reason calls of a load case failed, after its metric columns. Shown only when a case in the summary
-/// had errors, or a report that could not be read; the log lists the other reasons. A row without a load report, a
-/// micro-benchmark's or a case that ended before it measured, shows NA, one whose report could not be read shows
-/// "unreadable report", and a case whose calls all succeeded shows "-".
+/// had errors, or lost its report; the log lists the other reasons. A row without a load report, a micro-benchmark's or
+/// a case that ended before it measured, shows NA, one whose report could not be read, or that passed without one,
+/// shows "report lost", and a case whose calls all succeeded shows "-".
 /// </summary>
 internal sealed class TopErrorColumn : IColumn
 {
@@ -40,18 +40,19 @@ internal sealed class TopErrorColumn : IColumn
 
     public bool IsAvailable(Summary summary) => summary.BenchmarksCases.Any(benchmarkCase => !IsDefault(summary, benchmarkCase));
 
-    public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) =>
-        TopError(benchmarkCase) is null && LoadDiagnoser.Instance.WhyUnreadable(benchmarkCase) is null;
+    public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) => TopError(benchmarkCase) is null && !IsLost(benchmarkCase);
 
     public string GetValue(Summary summary, BenchmarkCase benchmarkCase) => GetValue(summary, benchmarkCase, SummaryStyle.Default);
 
     public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style) =>
         LoadDiagnoser.Instance.ReportOf(benchmarkCase) switch
         {
-            null => LoadDiagnoser.Instance.WhyUnreadable(benchmarkCase) is null ? "NA" : "unreadable report",
+            null => IsLost(benchmarkCase) ? "report lost" : "NA",
             { ErrorReasons: [var top, ..] } => Shorten(top.ToString().Replace('|', '¦')),
             _ => "-",
         };
+
+    private static bool IsLost(BenchmarkCase benchmarkCase) => LoadDiagnoser.Instance.WhyNoReport(benchmarkCase) is not null;
 
     private static ErrorCount? TopError(BenchmarkCase benchmarkCase) =>
         LoadDiagnoser.Instance.ReportOf(benchmarkCase)?.ErrorReasons is [var top, ..] ? top : null;

@@ -23,7 +23,8 @@ internal sealed class LoadDiagnoser : IDiagnoser
 {
     private readonly ConcurrentDictionary<BenchmarkCase, string> _pendingReports = new();
     private readonly ConditionalWeakTable<BenchmarkCase, LoadReport> _reports = new();
-    private readonly ConditionalWeakTable<BenchmarkCase, string> _unreadable = new();
+    private readonly ConditionalWeakTable<BenchmarkCase, string> _lost = new();
+    private readonly ConcurrentQueue<string> _untold = new();
 
     private LoadDiagnoser()
     {
@@ -50,9 +51,18 @@ internal sealed class LoadDiagnoser : IDiagnoser
         else if (signal == HostSignal.AfterProcessExit) TakeReport(parameters.BenchmarkCase);
     }
 
+    /// <summary>
+    /// Called for each case that succeeded. A load case that succeeded must have written a report: one that is missing
+    /// was lost, and the summary says so.
+    /// </summary>
     public IEnumerable<Metric> ProcessResults(DiagnoserResults results)
     {
-        if (ReportOf(results.BenchmarkCase) is not { } report) return [];
+        var benchmarkCase = results.BenchmarkCase;
+        if (ReportOf(benchmarkCase) is not { } report)
+        {
+            if (IsLoadCase(benchmarkCase) && WhyNoReport(benchmarkCase) is null) Lose(benchmarkCase, "it passed, but its process left no report.");
+            return [];
+        }
         return report.Metrics
             .Select(metric => (Descriptor: LoadMetricDescriptor.For(metric.Key), metric.Value))
             .Where(metric => metric.Descriptor is not null)
@@ -67,17 +77,20 @@ internal sealed class LoadDiagnoser : IDiagnoser
     /// </summary>
     public LoadReport? ReportOf(BenchmarkCase benchmarkCase) => _reports.TryGetValue(benchmarkCase, out var report) ? report : null;
 
-    /// <summary>Why the report a case's process wrote could not be read; null when it was read, or there was none.</summary>
-    public string? WhyUnreadable(BenchmarkCase benchmarkCase) => _unreadable.TryGetValue(benchmarkCase, out var problem) ? problem : null;
+    /// <summary>
+    /// Why a load case shows no report: the one its process wrote could not be read, or it passed and left none. Null
+    /// when it has a report, or ended before it measured.
+    /// </summary>
+    public string? WhyNoReport(BenchmarkCase benchmarkCase) => _lost.TryGetValue(benchmarkCase, out var problem) ? problem : null;
 
     /// <summary>
-    /// Called once the summary is printed, when its config has diagnosers: says why reports could not be read, and
-    /// forgets the report files of processes that never exited. The summary shows unread reports either way, in
-    /// <see cref="TopErrorColumn"/>.
+    /// Called once a summary is printed, when its config has diagnosers: says why reports were lost since the last
+    /// summary, each once, and forgets the report files of processes that never exited. The summary shows lost reports
+    /// either way, in <see cref="TopErrorColumn"/>.
     /// </summary>
     public void DisplayResults(ILogger logger)
     {
-        foreach (var (benchmarkCase, problem) in _unreadable) logger.WriteLineError($"// LoadDotNet: {benchmarkCase.DisplayInfo}: {problem}");
+        while (_untold.TryDequeue(out var lost)) logger.WriteLineError($"// LoadDotNet: {lost}");
         _pendingReports.Clear();
     }
 
@@ -93,8 +106,18 @@ internal sealed class LoadDiagnoser : IDiagnoser
     private void TakeReport(BenchmarkCase benchmarkCase)
     {
         if (!_pendingReports.TryRemove(benchmarkCase, out var path)) return;
-        if (ProcessChannel.TakeReport(path, out var problem) is { } report) _reports.AddOrUpdate(benchmarkCase, report);
-        else if (problem is not null) _unreadable.AddOrUpdate(benchmarkCase, problem);
+        // Each launch of a case replaces what an earlier one left, report or problem.
+        _reports.Remove(benchmarkCase);
+        _lost.Remove(benchmarkCase);
+        if (ProcessChannel.TakeReport(path, out var problem) is { } report) _reports.Add(benchmarkCase, report);
+        else if (problem is not null) Lose(benchmarkCase, problem);
+    }
+
+    /// <summary>Marks a case's report lost, for the summary, and for the next diagnoser output to say why.</summary>
+    private void Lose(BenchmarkCase benchmarkCase, string problem)
+    {
+        _lost.AddOrUpdate(benchmarkCase, problem);
+        _untold.Enqueue($"{benchmarkCase.DisplayInfo}: {problem}");
     }
 
     private static bool IsLoadCase(BenchmarkCase benchmarkCase) => LoadEngineFactory.SettingsOf(benchmarkCase.Job) is not null;

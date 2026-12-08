@@ -12,7 +12,6 @@ public sealed class WorkerStates
     private readonly WorkerState[] _states;
     private readonly Lock _disposing = new();
     private bool _anyAbandoned;
-    private bool _phaseUnsettled;
 
     /// <summary>Creates the states of every worker, none of them set up yet.</summary>
     /// <param name="count">How many workers; at least 1.</param>
@@ -77,23 +76,19 @@ public sealed class WorkerStates
 
     /// <summary>
     /// Whether a worker may still be inside a call, which may use any value, its own or one it reached another way: one
-    /// was abandoned in a call, or a phase ended with an exception before it knew every worker had left its calls. Then
-    /// <see cref="DisposeValues"/> disposes nothing, and nothing else the calls use may be cleaned up.
+    /// was abandoned in a call. A phase abandons every worker still in a call however it ends, so this stays false only
+    /// while no call can be running. Then <see cref="DisposeValues"/> disposes nothing, and nothing else the calls use
+    /// may be cleaned up.
     /// </summary>
-    public bool MayBeInCalls => _anyAbandoned || _phaseUnsettled;
-
-    /// <summary>A phase is about to start workers: until it settles them, they may be in calls.</summary>
-    internal void PhaseStarting() => _phaseUnsettled = true;
-
-    /// <summary>The phase knows every worker has left its calls, or was abandoned in one.</summary>
-    internal void PhaseSettled() => _phaseUnsettled = false;
+    public bool MayBeInCalls => _anyAbandoned;
 
     /// <summary>
     /// Disposes every value the workers keep that is <see cref="IDisposable"/> or <see cref="IAsyncDisposable"/>, once
     /// however many workers keep it (the same object, or equal copies of a struct), and forgets them all, so a second
     /// call disposes nothing. Values go in the reverse of the order their keys were first kept, by any worker, so a
-    /// value built on another goes first, even when several workers share the other. While a worker may still be
-    /// inside a call (<see cref="MayBeInCalls"/>), it disposes nothing. A value that throws, while being compared or
+    /// value built on another goes first, even when several workers share the other. Call it from the code that runs
+    /// the phases, after the last one, never while a phase runs or alongside one. A worker abandoned in a call by an
+    /// earlier phase may still be inside it (<see cref="MayBeInCalls"/>): then it disposes nothing. A value that throws, while being compared or
     /// disposed, keeps no other from being disposed; a struct that cannot be compared is disposed all the same.
     /// </summary>
     /// <returns>Why values failed to dispose or to be compared, the most common reason first; empty when none did.</returns>

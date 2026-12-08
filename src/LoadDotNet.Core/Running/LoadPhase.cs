@@ -67,14 +67,10 @@ public sealed class LoadPhase
         using var gate = new StartGate(_profile.Workers + _arrivals.Pacers);
         using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var pacing = _arrivals.Start(gate, over.Token, cancellationToken);
-        _workers.PhaseStarting();
         var workers = StartWorkers(gate, pacing, over.Token);
-        // Stryker disable once Statement : timing rule (no worker starts late into the window); a test would need control over thread start-up.
-        gate.WaitForAll();
         OpenWindow(gate, workers, pacing);
-        var abandoned = WaitFor([.. workers.Select(worker => worker.Task)], _profile.Duration + _profile.DrainTimeout) ? [] : CloseAdmission(workers);
-        foreach (var worker in abandoned) _workers.Replace(worker.State.Index);
-        _workers.PhaseSettled();
+        var abandoned = EndWindow(workers, over);
+        Abandon(abandoned);
         _observer.WindowClosed();
         // Cancelled only after the workers were closed: cancellation runs callbacks, which must not move the cut-off. It
         // wakes workers that wait, and stops a pacer whose workers all broke before the window ended.
@@ -122,30 +118,58 @@ public sealed class LoadPhase
     }
 
     /// <summary>
-    /// Tells the observer, then opens the window. An observer that throws sends every worker home first, so none is left
-    /// waiting at the gate, or inside a call.
+    /// Waits for every worker to start, tells the observer, then opens the window. If any of it fails, as an observer
+    /// that throws or a wait that is interrupted, every worker is sent home first, so none is left waiting at the gate.
     /// </summary>
     private void OpenWindow(StartGate gate, Worker[] workers, Task pacing)
     {
         try
         {
+            // Stryker disable once Statement : timing rule (no worker starts late into the window); a test would need control over thread start-up.
+            gate.WaitForAll();
             _observer.WindowOpening();
+            gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time));
         }
         catch
         {
+            // Stryker disable once Statement : a worker left at the gate makes no call either; sending it home frees its thread, which no test can see.
             SendHome(gate, workers, pacing);
             throw;
         }
-        gate.Open(Window.Opening(_time.GetTimestamp(), _profile.Duration, _time));
+    }
+
+    /// <summary>
+    /// Waits for the window and up to the drain timeout, then closes admission; returns the workers that were still in a
+    /// call. If the wait itself fails, as when this thread is interrupted, it closes admission all the same, abandons
+    /// the workers in a call and stops the phase before the failure leaves, so no worker starts another call.
+    /// </summary>
+    private Worker[] EndWindow(Worker[] workers, CancellationTokenSource over)
+    {
+        try
+        {
+            return WaitFor([.. workers.Select(worker => worker.Task)], _profile.Duration + _profile.DrainTimeout) ? [] : CloseAdmission(workers);
+        }
+        catch
+        {
+            Abandon(CloseAdmission(workers));
+            // Stryker disable once Statement : closed workers make no call either way; this only stops the pacer and waiting workers sooner.
+            over.Cancel();
+            throw;
+        }
+    }
+
+    /// <summary>Gives each worker abandoned in a call a new state in its place; the call keeps the old one.</summary>
+    private void Abandon(Worker[] abandoned)
+    {
+        foreach (var worker in abandoned) _workers.Replace(worker.State.Index);
     }
 
     /// <summary>Sends every worker home without a call and waits until all of them, and the pacer, have gone.</summary>
-    private void SendHome(StartGate gate, IEnumerable<Worker> workers, Task pacing)
+    private static void SendHome(StartGate gate, IEnumerable<Worker> workers, Task pacing)
     {
         gate.Abort();
         // Stryker disable once Statement : sent home, no worker makes a call; the wait only keeps their threads from outliving the phase.
         Task.WaitAll([.. workers.Select(worker => worker.Task), pacing], CancellationToken.None);
-        _workers.PhaseSettled();
     }
 
     private Worker StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)

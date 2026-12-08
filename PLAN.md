@@ -135,11 +135,12 @@ Until then, one benchmark method can pick a visit at random, but its numbers are
   run.
 - No backward compatibility while in alpha (see [AGENTS.md](AGENTS.md#compatibility)). A report reader accepts only
   its own format version.
-- Once a worker may still be inside a call (abandoned, or a phase that ended with an exception before it knew every
-  worker had left its calls), no kept value is disposed and `[GlobalCleanup]` does not run: the call may use any of
-  them, even one it reached without a `WorkerLocal`, so no snapshot can tell which are safe. `WorkerStates` decides it.
-- A report the host cannot read shows as `unreadable report` in `Top error`; one the case cannot write fails the case,
-  since without it the host has none of the load numbers.
+- Once a worker was abandoned in a call, no kept value is disposed and `[GlobalCleanup]` does not run: the call may
+  use any of them, even one it reached without a `WorkerLocal`, so no snapshot can tell which are safe. However a
+  phase ends, even with an exception, it closes admission and abandons the workers still in a call, so this is the
+  only case. `WorkerStates.MayBeInCalls` decides it.
+- A report the host cannot read, or a passing case left none of, shows as `report lost` in `Top error`; one the case
+  cannot write fails the case, since without it the host has none of the load numbers.
 - Kept values are disposed once each: the same object, or equal copies of a struct. A struct that cannot be compared
   is disposed anyway and reported. All are compared before any is disposed.
 - Kept values are disposed in the reverse of the order their keys were first kept by any worker, so a value shared by

@@ -10,7 +10,7 @@ Any failed call fails the case (`MaxErrorRatio = 0`): one that throws, or one th
 
 In the open model, any dropped arrival fails the case (`MaxDroppedRatio = 0`) because it means the target rate was not actually offered. Raising `Workers` or `MaxQueue` is usually better than relaxing this, since it removes the bottleneck in the load generator. If you still want to tolerate drops, raise `MaxDroppedRatio` up to `1`.
 
-If a worker is still inside a call when `DrainTimeoutSeconds` expires, the case fails (`AllowAbandonedWorkers = false`) and `[GlobalCleanup]` is skipped so cleanup does not race the stuck call. The same happens when a phase ends with an exception while a call may still run; once LoadDotNet knows every worker has left its calls, cleanup runs as usual. Setting `AllowAbandonedWorkers = true` reports the calls that finished instead, leaving the stuck workers' calls out (which makes latency look better than what actually happened). `[GlobalCleanup]` is still skipped.
+If a worker is still inside a call when `DrainTimeoutSeconds` expires, the case fails (`AllowAbandonedWorkers = false`) and `[GlobalCleanup]` is skipped so cleanup does not race the stuck call. The same happens when a phase ends with an exception while a call still runs; when no call was left running, cleanup runs as usual. Setting `AllowAbandonedWorkers = true` reports the calls that finished instead, leaving the stuck workers' calls out (which makes latency look better than what actually happened). `[GlobalCleanup]` is still skipped.
 
 One rule cannot be relaxed: if a case finishes with zero successful calls, it always fails (`all N calls failed. Most often: …` or `no call completed in the measured window.`) because there is no latency to report.
 

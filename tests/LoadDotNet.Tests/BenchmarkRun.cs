@@ -26,7 +26,7 @@ public sealed class BenchmarkRun : IDisposable
             .AddColumnProvider(DefaultColumnProviders.Instance)
             .WithArtifactsPath(_artifacts)
             .WithOptions(ConfigOptions.DisableOptimizationsValidator | ConfigOptions.JoinSummary);
-        Summary = BenchmarkRunner.Run([typeof(MicroAndLoad), typeof(BenchmarkShapes), typeof(FailsEveryOtherCall), typeof(FailsWithoutThrowing), typeof(KeepsStatePerWorker), typeof(FailsToSetUp), typeof(HasABrokenWorkerSetup), typeof(HasAnAsyncVoidWorkerSetup), typeof(OverridesItsSetupWithAsyncVoid), typeof(HasAStaticWorkerSetup), typeof(HasAPrivateWorkerSetup), typeof(HasAGenericWorkerSetup), typeof(HasAWorkerSetupThatReturnsAValue), typeof(HasTwoWorkerSetups), typeof(SlowToSetUp), typeof(FailsAfterSetUp), typeof(HangsWhileOthersFail), typeof(InterruptsTheEngine), typeof(FailsToDisposeItsValues), typeof(SpoilsItsReport), typeof(CannotWriteItsReport), typeof(KnownLatency), typeof(AllCallsFail), typeof(ChangingLatency), typeof(FailsAfterAwait), typeof(HangsInACall), typeof(UsesIterationSetup), typeof(SlowerThanItsLimit), typeof(FailsOnceInAWhile), typeof(HasASettingOutOfRange), typeof(HangsButMayBeAbandoned), typeof(RampsUp), typeof(ArrivesAtARate), typeof(CannotKeepUp), typeof(HasANaNSetting), typeof(AnalyzesLaunchVariance), typeof(CleanupThrows)], config).Single();
+        Summary = BenchmarkRunner.Run([typeof(MicroAndLoad), typeof(BenchmarkShapes), typeof(FailsEveryOtherCall), typeof(FailsWithoutThrowing), typeof(KeepsStatePerWorker), typeof(FailsToSetUp), typeof(HasABrokenWorkerSetup), typeof(HasAnAsyncVoidWorkerSetup), typeof(OverridesItsSetupWithAsyncVoid), typeof(HasAStaticWorkerSetup), typeof(HasAPrivateWorkerSetup), typeof(HasAGenericWorkerSetup), typeof(HasAWorkerSetupThatReturnsAValue), typeof(HasTwoWorkerSetups), typeof(SlowToSetUp), typeof(FailsAfterSetUp), typeof(HangsWhileOthersFail), typeof(InterruptsTheEngine), typeof(FailsToDisposeItsValues), typeof(SpoilsItsReport), typeof(LosesItsReport), typeof(CannotWriteItsReport), typeof(KnownLatency), typeof(AllCallsFail), typeof(ChangingLatency), typeof(FailsAfterAwait), typeof(HangsInACall), typeof(UsesIterationSetup), typeof(SlowerThanItsLimit), typeof(FailsOnceInAWhile), typeof(HasASettingOutOfRange), typeof(HangsButMayBeAbandoned), typeof(RampsUp), typeof(ArrivesAtARate), typeof(CannotKeepUp), typeof(HasANaNSetting), typeof(AnalyzesLaunchVariance), typeof(CleanupThrows)], config).Single();
         LeftoverResultFiles = ResultFiles().Except(resultFilesBefore).ToArray();
     }
 
@@ -59,7 +59,7 @@ public sealed class BenchmarkRun : IDisposable
         if (Directory.Exists(_artifacts)) Directory.Delete(_artifacts, recursive: true);
     }
 
-    private static string[] ResultFiles() => Directory.GetFiles(Path.GetTempPath(), "loaddotnet-*.json");
+    private static string[] ResultFiles() => Directory.GetFileSystemEntries(Path.GetTempPath(), "loaddotnet-*.json");
 
     private BenchmarkReport Report(string method, Func<string, bool> job) =>
         Summary.Reports.SingleOrDefault(report => report.BenchmarkCase.Descriptor.WorkloadMethod.Name == method && job(report.BenchmarkCase.Job.ResolvedId))

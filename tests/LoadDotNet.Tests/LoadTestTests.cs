@@ -189,7 +189,11 @@ public class LoadTestTests(BenchmarkRun run)
 
     [Fact]
     public void A_report_the_host_cannot_read_is_reported_instead_of_dropped() =>
-        Assert.Equal("unreadable report", run.TopError("PassesThenSpoilsItsReport"));
+        Assert.Equal("report lost", run.TopError("PassesThenSpoilsItsReport"));
+
+    [Fact]
+    public void A_case_that_passed_without_a_report_is_reported_instead_of_showing_no_result() =>
+        Assert.Equal("report lost", run.TopError("PassesThenLosesItsReport"));
 
     [Fact]
     public void A_case_that_cannot_write_its_report_fails_and_says_where()

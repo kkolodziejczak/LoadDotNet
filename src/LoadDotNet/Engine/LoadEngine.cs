@@ -145,9 +145,9 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
 
     /// <summary>
     /// Sets up the workers that are not set up yet, then runs a phase; null when a setup failed, so the case has no
-    /// result. A phase that ends with abandoned workers, or throws before it knows its workers left their calls, may
-    /// leave calls running (<see cref="WorkerStates.MayBeInCalls"/>): from then on [GlobalCleanup] must not run, nor
-    /// may kept values be disposed, or they would race them.
+    /// result. A phase that ends with abandoned workers, normally or with an exception, leaves calls running
+    /// (<see cref="WorkerStates.MayBeInCalls"/>): from then on [GlobalCleanup] must not run, nor may kept values be
+    /// disposed, or they would race them.
     /// </summary>
     private LoadPhaseResult? Run(LoadCase load, LoadProfile profile, ILoadPhaseObserver? observer) =>
         SetUp(load) ? new LoadPhase(load.Workload, profile, observer: observer, workers: load.Workers).Run() : null;
