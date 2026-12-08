@@ -11,6 +11,7 @@ public sealed class WorkerStates
 {
     private readonly WorkerState[] _states;
     private readonly Lock _disposing = new();
+    private bool _anyAbandoned;
 
     /// <summary>Creates the states of every worker, none of them set up yet.</summary>
     /// <param name="count">How many workers; at least 1.</param>
@@ -69,36 +70,29 @@ public sealed class WorkerStates
     /// </summary>
     internal void Replace(int index)
     {
-        AnyAbandoned = true;
+        _anyAbandoned = true;
         _states[index] = new WorkerState(index);
     }
 
     /// <summary>
-    /// Whether a worker was abandoned inside a call. Its call may still run and use any value, its own or one it
-    /// reached another way, so from then on <see cref="DisposeValues"/> disposes nothing.
-    /// </summary>
-    public bool AnyAbandoned { get; private set; }
-
-    /// <summary>
     /// Disposes every value the workers keep that is <see cref="IDisposable"/> or <see cref="IAsyncDisposable"/>, once
     /// however many workers keep it (the same object, or equal copies of a struct), and forgets them all, so a second
-    /// call disposes nothing. Each worker's values go in the reverse of the order their keys were first kept, so a value
-    /// built on another goes first. Call it when no worker is inside a call. Once a worker was abandoned
-    /// (<see cref="AnyAbandoned"/>), it disposes nothing. A value that throws, while being compared or disposed, keeps
-    /// no other from being disposed.
+    /// call disposes nothing. Values go in the reverse of the order their keys were first kept, by any worker, so a
+    /// value built on another goes first, even when several workers share the other. Call it when no worker is inside
+    /// a call. Once a worker was abandoned in a call, it disposes nothing: that call may still use any value, its own
+    /// or one it reached another way. A value that throws, while being compared or disposed, keeps no other from being
+    /// disposed; a struct that cannot be compared is disposed all the same.
     /// </summary>
-    /// <returns>Why values failed to dispose, the most common reason first; empty when none did.</returns>
+    /// <returns>Why values failed to dispose or to be compared, the most common reason first; empty when none did.</returns>
     public IReadOnlyList<ErrorCount> DisposeValues()
     {
-        if (AnyAbandoned) return [];
-        var objects = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        var structs = new HashSet<object>();
+        if (_anyAbandoned) return [];
         var failures = new List<string>();
-        foreach (var value in TakeDisposables())
+        foreach (var value in NewestFirst(TakeDisposables(), failures))
         {
             try
             {
-                if ((value.GetType().IsValueType ? structs : objects).Add(value)) Dispose(value);
+                Dispose(value);
             }
             catch (Exception exception)
             {
@@ -112,10 +106,40 @@ public sealed class WorkerStates
     /// Takes every disposable value from every worker before any is disposed, under one lock: a value whose disposal
     /// disposes the values again, or a second disposal at the same time, finds none left.
     /// </summary>
-    private object[] TakeDisposables()
+    private (object Value, long Place)[] TakeDisposables()
     {
         lock (_disposing)
-            return [.. _states.SelectMany(state => state.TakeValues().Reverse()).OfType<object>().Where(value => value is IDisposable or IAsyncDisposable)];
+            return [.. _states.SelectMany(state => state.TakeValues()).Where(kept => kept.Value is IDisposable or IAsyncDisposable).Select(kept => (kept.Value!, kept.Place))];
+    }
+
+    /// <summary>
+    /// Each value once, the last kept first. A value kept more than once, by several workers or as equal copies of a
+    /// struct, takes the place it was first kept in. All are compared before any is disposed, since disposing a struct
+    /// can change how it compares.
+    /// </summary>
+    private static List<object> NewestFirst((object Value, long Place)[] kept, List<string> failures)
+    {
+        var objects = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var structs = new HashSet<object>();
+        var values = new List<object>();
+        foreach (var (value, _) in kept.OrderBy(entry => entry.Place))
+            if (IsFirst(value, value.GetType().IsValueType ? structs : objects, failures)) values.Add(value);
+        values.Reverse();
+        return values;
+    }
+
+    /// <summary>Whether no value seen before equals this one; a value that cannot be compared counts as new.</summary>
+    private static bool IsFirst(object value, HashSet<object> seen, List<string> failures)
+    {
+        try
+        {
+            return seen.Add(value);
+        }
+        catch (Exception exception)
+        {
+            failures.Add(ErrorTally.ReasonOf(exception));
+            return true;
+        }
     }
 
     private static void Dispose(object value)

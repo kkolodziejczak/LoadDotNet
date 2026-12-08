@@ -46,15 +46,16 @@ public class Shop
 - A setup that throws, or calls `Load.Fail`, fails the case. The log says why:
   `LoadDotNet: [WorkerSetup] failed, so the case has no result: 16 × HttpRequestException: Connection refused`.
 - When the case ends, before `[GlobalCleanup]`, LoadDotNet disposes every value still kept that is `IDisposable` or
-  `IAsyncDisposable`, once however many workers keep it; equal copies of a struct count as one. Each worker's values
-  go in the reverse of the order their `WorkerLocal` fields were first set, so a session built on a connection is
-  disposed before the connection.
-  It does so when the case fails too. A value that throws is reported and fails the case; the others are still
-  disposed. Do not keep a value there that something else still uses after that. A value you replace by setting
-  `Value` again is no longer kept: dispose it yourself.
+  `IAsyncDisposable`, once however many workers keep it; equal copies of a struct count as one. Values go in the
+  reverse of the order their `WorkerLocal` fields were first set, by any worker, so a session built on a connection is
+  disposed before the connection, even when the workers share the connection.
+  It does so when the case fails too. A value that throws, or a struct whose comparison throws, is reported and fails
+  the case; the others are still disposed. Do not keep a value there that something else still uses after that. A
+  value you replace by setting `Value` again is no longer kept: dispose it yourself.
 - A worker stuck in a call past `DrainTimeoutSeconds` keeps its state, since the call may still use it. Its call may
-  use any value, its own or another worker's, so once a worker was abandoned no value is disposed, and the log says
-  so. When `AllowAbandonedWorkers` lets the case go on, the next phase gets a new worker in its place, set up again.
+  use any value, its own or another worker's, so once a worker may still be inside a call, as after a stuck worker or
+  a phase that ended with an exception, no value is disposed, and the log says so. When `AllowAbandonedWorkers` lets
+  the case go on, the next phase gets a new worker in its place, set up again.
 
 `WorkerLocal<T>.Value` exists only for a load job's workers. Reading it in a micro-benchmark job or in `[GlobalSetup]`
 throws, and so does reading it before the worker set it. Micro-benchmark jobs do not run `[WorkerSetup]`.
@@ -83,5 +84,5 @@ first reason a call gives is the one counted, even if the call then throws. Erro
 [Reading results](reading-results.md)).
 
 Outside a load job's worker, such as in a micro-benchmark job, `Load.Fail` throws an `InvalidOperationException` whose
-message starts with the reason, so the failure still shows. An empty reason throws an `ArgumentException`, inside a
-worker or not.
+message starts with the reason, so the failure still shows. A reason without text, only white space or control
+characters, throws an `ArgumentException`, inside a worker or not.

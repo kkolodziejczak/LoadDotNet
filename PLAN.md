@@ -28,7 +28,8 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 - [ ] A `WindowOpening` observer that throws leaves the workers waiting at the start gate (older than slice 3).
 - [ ] A lost or unreadable report file is dropped without a message, and a report file that cannot be written loses the
       result (older than slice 3).
-- [ ] `[GlobalCleanup]` is skipped after any phase that threw, even when no worker can still be in a call.
+- [ ] `[GlobalCleanup]` and the disposal of kept values are skipped after any phase that threw, even when no worker
+      can still be in a call.
 - [ ] Core API edges: a `LoadPhase` made without worker states never disposes their values; a setup run again after a
       failure replaces the failed attempt's values without disposing them; `DisposeValues` leaves workers marked set up.
 - [ ] A `new` method that hides a `[WorkerSetup]` method is ignored, and the base method runs.
@@ -36,6 +37,21 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
       200-character start count as one; a reason called "other reasons" reads like the sum; the surrogate-safe cut
       is written twice (Core and the column).
 - [ ] Disposing kept values has no time limit, like `[WorkerSetup]`.
+
+From the second review (P3s left open):
+
+- [ ] Disposal: `DisposeAsync` is waited for synchronously, so a single-thread `SynchronizationContext` that
+      `[GlobalSetup]` installs deadlocks it; a kept `Task` that has not finished throws from `Dispose`, which fails the
+      case; the "no WorkerLocal value is disposed" line shows even when no value was kept.
+- [ ] Reasons and verdicts: the report reader accepts negative, duplicate or impossible counts; "Most often" in the
+      all-failed verdict can name an approximate leader once counts are lower bounds; "no call completed" does not say
+      that every arrival was dropped; `Top error` can show an earlier launch's report when a later one wrote none.
+- [ ] Costs: the first failed call of a process builds the 65,536-character separator table; once a worker's tally is
+      full, each new reason scans its 64 entries.
+- [ ] Tests: no adapter test for the warmup-abandonment skip, for disposal after a failed `[WorkerSetup]`, for a value
+      that is both `IDisposable` and `IAsyncDisposable`, or for the `≥` and "up to" wording in the summary; two
+      `WorkerStatesTests` use 50 ms of real time outside the serial collection; `SlowToSetUp` cannot see one slow setup
+      through p99.
 
 ### Slice 4: load over time
 
@@ -119,9 +135,13 @@ Until then, one benchmark method can pick a visit at random, but its numbers are
   run.
 - No backward compatibility while in alpha (see [AGENTS.md](AGENTS.md#compatibility)). A report reader accepts only
   its own format version.
-- Once a worker is abandoned in a call, no kept value is disposed: the stuck call may use any of them, even one it
-  reached without a `WorkerLocal`, so no snapshot can tell which are safe.
-- Kept values are disposed once each: the same object, or equal copies of a struct.
+- Once a worker may still be inside a call (abandoned, or a phase that ended with an exception), no kept value is
+  disposed: the call may use any of them, even one it reached without a `WorkerLocal`, so no snapshot can tell which
+  are safe.
+- Kept values are disposed once each: the same object, or equal copies of a struct. A struct that cannot be compared
+  is disposed anyway and reported. All are compared before any is disposed.
+- Kept values are disposed in the reverse of the order their keys were first kept by any worker, so a value shared by
+  workers goes after the values first kept after it, such as each worker's session on a shared connection.
 - Reason counts stay bounded (64 per worker); once a worker sees more, the counts are shown as lower bounds (`≥`).
 
 - The version is BenchmarkDotNet's: 0.15.8 depends on exactly 0.15.8, and our own fixes add a fourth number.

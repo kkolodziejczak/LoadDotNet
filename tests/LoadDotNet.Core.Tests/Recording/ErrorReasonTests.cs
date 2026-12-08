@@ -271,17 +271,101 @@ public class ErrorReasonTests
     }
 
     [Fact]
-    public void A_reason_whose_text_starts_after_much_white_space_is_still_marked_as_cut()
+    public void A_reason_whose_text_starts_after_much_white_space_is_read_from_its_text()
     {
-        var reason = $"{new string(' ', 5_000)}late text";
+        var result = Run(Failing($"{new string(' ', 5_000)}late text"));
+
+        Assert.Equal("late text", Assert.Single(result.ErrorReasons).Reason);
+    }
+
+    [Fact]
+    public void A_reason_that_ends_in_much_white_space_is_not_marked_as_cut()
+    {
+        var result = Run(Failing($"short text{new string(' ', 5_000)}"));
+
+        Assert.Equal("short text", Assert.Single(result.ErrorReasons).Reason);
+    }
+
+    // Built from char codes: xUnit cannot pass half a surrogate pair through theory data intact.
+    [Theory]
+    [InlineData(0xD800)]
+    [InlineData(0xDC00)]
+    public void Half_a_surrogate_pair_reads_as_a_replacement_character(int code)
+    {
+        var result = Run(Failing($"bad {(char)code} text, ends in {(char)0xD83D}"));
+
+        Assert.Equal("bad � text, ends in �", Assert.Single(result.ErrorReasons).Reason);
+    }
+
+    [Fact]
+    public void A_whole_surrogate_pair_is_kept()
+    {
+        var result = Run(Failing("smile 😀"));
+
+        Assert.Equal("smile 😀", Assert.Single(result.ErrorReasons).Reason);
+    }
+
+    [Theory]
+    [InlineData("\u0001")]
+    [InlineData(" \u0007\u001B ")]
+    public void A_reason_without_any_text_is_refused(string reason)
+    {
+        var refused = new List<Exception?>();
+
+        new WorkerStates(1).SetUp(new Workload.Sync(() => refused.Add(Record.Exception(() => WorkerState.Current!.Fail(reason)))));
+
+        Assert.IsType<ArgumentException>(Assert.Single(refused));
+    }
+
+    [Fact]
+    public void The_call_of_the_current_worker_fails_with_the_reason()
+    {
+        var failed = new List<bool>();
 
         var result = Run(new Workload.Sync(() =>
         {
             _time.Advance(HundredMicroseconds);
-            WorkerState.Current!.Fail(reason);
+            failed.Add(WorkerState.TryFailCurrent("HTTP 503"));
         }));
 
-        Assert.EndsWith("…", Assert.Single(result.ErrorReasons).Reason, StringComparison.Ordinal);
+        Assert.All(failed, Assert.True);
+        Assert.Equal([new ErrorCount("HTTP 503", result.Operations)], result.ErrorReasons);
+    }
+
+    [Fact]
+    public void Outside_a_worker_there_is_no_call_to_fail() =>
+        Assert.False(WorkerState.TryFailCurrent("HTTP 503"));
+
+    [Fact]
+    public void A_reason_without_any_text_is_refused_outside_a_worker_too()
+    {
+        var thrown = Assert.Throws<ArgumentException>(() => WorkerState.TryFailCurrent("\u0007"));
+
+        Assert.StartsWith("A reason needs some text", thrown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_failure_needs_a_reason() =>
+        Assert.Throws<ArgumentNullException>(() => WorkerState.TryFailCurrent(null!));
+
+    [Fact]
+    public void An_exception_without_a_message_is_reported_by_its_type()
+    {
+        var result = Run(Throwing(() => new MessagelessException()));
+
+        Assert.Equal(nameof(MessagelessException), Assert.Single(result.ErrorReasons).Reason);
+        Assert.Equal(result.Operations, result.Errors);
+    }
+
+    [Fact]
+    public void A_reason_given_while_an_exception_s_message_is_read_does_not_fail_the_next_call()
+    {
+        var calls = 0;
+
+        var result = Run(Throwing(() => ++calls == 1 ? new ReasonGivingException() : null));
+
+        Assert.Equal(1, result.Errors);
+        Assert.Equal([new ErrorCount("ReasonGivingException: read", 1)], result.ErrorReasons);
     }
 
     [Fact]
@@ -300,6 +384,26 @@ public class ErrorReasonTests
     {
         public override string Message => throw new InvalidOperationException("no message");
     }
+
+    /// <summary>An exception whose message, when read, gives a reason, as a message built by code that fails calls can.</summary>
+    private sealed class ReasonGivingException : Exception
+    {
+        public override string Message
+        {
+            get
+            {
+                WorkerState.Current!.Fail("given while the message was read");
+                return "read";
+            }
+        }
+    }
+
+    /// <summary>Each call takes 100 µs and fails with <paramref name="reason"/>.</summary>
+    private Workload.Sync Failing(string reason) => new(() =>
+    {
+        _time.Advance(HundredMicroseconds);
+        WorkerState.Current!.Fail(reason);
+    });
 
     /// <summary>Each call takes 100 µs, then throws what <paramref name="failure"/> returns, unless it returns null.</summary>
     private Workload.Sync Throwing(Func<Exception?> failure) => new(() =>

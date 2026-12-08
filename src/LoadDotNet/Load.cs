@@ -11,7 +11,10 @@ public static class Load
     /// to its end. The first reason a call gives is the one counted, even if it then throws. Call it from the call
     /// itself: a reason given by work the call started and left running is counted against the worker's next call.
     /// </summary>
-    /// <param name="reason">Why the call failed, such as "HTTP 503"; not empty. The summary and the log group errors by it.</param>
+    /// <param name="reason">
+    /// Why the call failed, such as "HTTP 503"; some text, not only white space or control characters. The summary and
+    /// the log group errors by it.
+    /// </param>
     /// <example>
     /// <code>
     /// [Benchmark]
@@ -22,16 +25,15 @@ public static class Load
     /// }
     /// </code>
     /// </example>
-    /// <exception cref="ArgumentException">The reason is empty or white space.</exception>
+    /// <exception cref="ArgumentException">The reason has no text: it is empty, white space or control characters.</exception>
     /// <exception cref="InvalidOperationException">
     /// Called outside a load test's worker, such as in a micro-benchmark job, where a failed call can only be reported by
     /// throwing; the message starts with the reason.
     /// </exception>
     public static void Fail(string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        (WorkerState.Current ?? throw new InvalidOperationException(
-            $"{reason} (Load.Fail was called outside a load test's worker, where a failed call can only be reported by throwing.)"))
-        .Fail(reason);
+        if (!WorkerState.TryFailCurrent(reason))
+            throw new InvalidOperationException(
+                $"{reason} (Load.Fail was called outside a load test's worker, where a failed call can only be reported by throwing.)");
     }
 }
