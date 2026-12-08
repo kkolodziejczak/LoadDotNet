@@ -305,8 +305,10 @@ public class LoadPhaseTests
     {
         var clock = ManualTime.CancelingOnceAfter(reads: 3);
 
+        // The phase waits for its workers in real time: a long drain lets a slow runner's worker reach the failing read,
+        // instead of being closed between calls first. The worker throws at once, so the test stays fast.
         Assert.Throws<OperationCanceledException>(() =>
-            new LoadPhase(new Calls(clock).TakingAsync(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)) { DrainTimeout = TimeSpan.FromMilliseconds(100) }, clock)
+            new LoadPhase(new Calls(clock).TakingAsync(HundredMicroseconds), new LoadProfile(1, TimeSpan.FromSeconds(1)) { DrainTimeout = TimeSpan.FromSeconds(10) }, clock)
                 .Run(TestContext.Current.CancellationToken));
     }
 
