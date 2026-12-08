@@ -8,8 +8,9 @@ namespace LoadDotNet.Reporting;
 
 /// <summary>
 /// The most common reason calls of a load case failed, after its metric columns. Shown only when a case in the summary
-/// had errors; the log lists the other reasons. A row without a load report, a micro-benchmark's or a case that ended
-/// before it measured, shows NA, and a case whose calls all succeeded shows "-".
+/// had errors, or a report that could not be read; the log lists the other reasons. A row without a load report, a
+/// micro-benchmark's or a case that ended before it measured, shows NA, one whose report could not be read shows
+/// "unreadable report", and a case whose calls all succeeded shows "-".
 /// </summary>
 internal sealed class TopErrorColumn : IColumn
 {
@@ -37,16 +38,17 @@ internal sealed class TopErrorColumn : IColumn
 
     public UnitType UnitType => UnitType.Dimensionless;
 
-    public bool IsAvailable(Summary summary) => summary.BenchmarksCases.Any(benchmarkCase => TopError(benchmarkCase) is not null);
+    public bool IsAvailable(Summary summary) => summary.BenchmarksCases.Any(benchmarkCase => !IsDefault(summary, benchmarkCase));
 
-    public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) => TopError(benchmarkCase) is null;
+    public bool IsDefault(Summary summary, BenchmarkCase benchmarkCase) =>
+        TopError(benchmarkCase) is null && LoadDiagnoser.Instance.WhyUnreadable(benchmarkCase) is null;
 
     public string GetValue(Summary summary, BenchmarkCase benchmarkCase) => GetValue(summary, benchmarkCase, SummaryStyle.Default);
 
     public string GetValue(Summary summary, BenchmarkCase benchmarkCase, SummaryStyle style) =>
         LoadDiagnoser.Instance.ReportOf(benchmarkCase) switch
         {
-            null => "NA",
+            null => LoadDiagnoser.Instance.WhyUnreadable(benchmarkCase) is null ? "NA" : "unreadable report",
             { ErrorReasons: [var top, ..] } => Shorten(top.ToString().Replace('|', '¦')),
             _ => "-",
         };

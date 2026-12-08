@@ -52,29 +52,65 @@ internal static class ProcessChannel
         }
     }
 
-    /// <summary>Benchmark process: writes the report where the host asked for it.</summary>
-    public static void WriteReport(LoadReport report)
+    /// <summary>Benchmark process: writes the report where the host asked for it. False, and why, when it cannot.</summary>
+    public static bool TryWriteReport(LoadReport report, [NotNullWhen(false)] out string? problem)
     {
-        if (Environment.GetEnvironmentVariable(ResultFileVariable) is { Length: > 0 } path)
+        problem = null;
+        if (Environment.GetEnvironmentVariable(ResultFileVariable) is not { Length: > 0 } path) return true;
+        try
+        {
             File.WriteAllText(path, report.ToJson());
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            problem = $"the report could not be written to {path}: {exception.Message}";
+            return false;
+        }
     }
 
-    /// <summary>Host: reads and deletes a report file. Never throws; a missing or unreadable file gives null.</summary>
-    public static LoadReport? TakeReport(string path)
+    /// <summary>
+    /// Host: reads and deletes a report file. Never throws. Null when there is none, as when the case failed before it
+    /// measured, and when it cannot be read; then <paramref name="problem"/> says why.
+    /// </summary>
+    public static LoadReport? TakeReport(string path, out string? problem)
+    {
+        if (Read(path, out problem) is not { } json) return null;
+        if (LoadReport.TryParse(json, out var report)) return report;
+        problem = $"its report could not be read: it is not a version {LoadReport.CurrentVersion} LoadDotNet report.";
+        return null;
+    }
+
+    /// <summary>
+    /// The text of a report file, which it then deletes; null when there is none, or it cannot be read. A file that
+    /// cannot be deleted is left in the temp folder, and its text is still used.
+    /// </summary>
+    private static string? Read(string path, out string? problem)
+    {
+        problem = null;
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var json = File.ReadAllText(path);
+            DeleteIfPossible(path);
+            return json;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            problem = $"its report could not be read: {exception.Message}";
+            return null;
+        }
+    }
+
+    private static void DeleteIfPossible(string path)
     {
         try
         {
-            var json = File.Exists(path) ? File.ReadAllText(path) : null;
             File.Delete(path);
-            return LoadReport.TryParse(json, out var report) ? report : null;
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return null;
+            // Only a temp file is left behind.
         }
     }
 }

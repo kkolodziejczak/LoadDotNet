@@ -26,7 +26,9 @@ namespace LoadDotNet.Engine;
 internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRan) : IEngine
 {
     private static readonly RunResults NoResults = new([], OutlierMode.DontRemove, GcStats.Empty, ThreadingStats.Empty, exceptionFrequency: 0);
-    private bool _workersMayBeInCalls;
+
+    /// <summary>The workers of the case once it started; null before.</summary>
+    private WorkerStates? _workers;
 
     public IHost Host => parameters.Host;
 
@@ -71,7 +73,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     public void Dispose()
     {
         if (!globalSetupRan) return;
-        if (_workersMayBeInCalls)
+        if (_workers?.MayBeInCalls == true)
         {
             Host.WriteLine("// LoadDotNet: [GlobalCleanup] skipped, a worker may still be inside a call.");
             return;
@@ -116,7 +118,8 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
             return NoResults;
         }
         var runnable = parameters.WorkloadActionNoUnroll.Target!;
-        var load = new LoadCase(WorkloadBinder.Bind(runnable), WorkerSetupMethod.Bind(runnable), new WorkerStates(settings.Workers), settings);
+        _workers = new WorkerStates(settings.Workers);
+        var load = new LoadCase(WorkloadBinder.Bind(runnable), WorkerSetupMethod.Bind(runnable), _workers, settings);
         Host.WriteLine($"// LoadDotNet: {settings.Describe()}");
         try
         {
@@ -142,18 +145,12 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
 
     /// <summary>
     /// Sets up the workers that are not set up yet, then runs a phase; null when a setup failed, so the case has no
-    /// result. A phase that throws, or ends with abandoned workers, may leave calls running: from then on
-    /// [GlobalCleanup] must not run, or it would race them.
+    /// result. A phase that ends with abandoned workers, or throws before it knows its workers left their calls, may
+    /// leave calls running (<see cref="WorkerStates.MayBeInCalls"/>): from then on [GlobalCleanup] must not run, nor
+    /// may kept values be disposed, or they would race them.
     /// </summary>
-    private LoadPhaseResult? Run(LoadCase load, LoadProfile profile, ILoadPhaseObserver? observer)
-    {
-        if (!SetUp(load)) return null;
-        var leftCallsBefore = _workersMayBeInCalls;
-        _workersMayBeInCalls = true;
-        var result = new LoadPhase(load.Workload, profile, observer: observer, workers: load.Workers).Run();
-        _workersMayBeInCalls = leftCallsBefore || result.AbandonedWorkers > 0;
-        return result;
-    }
+    private LoadPhaseResult? Run(LoadCase load, LoadProfile profile, ILoadPhaseObserver? observer) =>
+        SetUp(load) ? new LoadPhase(load.Workload, profile, observer: observer, workers: load.Workers).Run() : null;
 
     /// <summary>Runs [WorkerSetup] for each worker not set up yet; a setup that failed fails the case.</summary>
     private bool SetUp(LoadCase load)
@@ -175,8 +172,19 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         var report = LoadReport.From(result, OperationsPerInvoke);
         Log(report);
         var failed = FailsTheCase(result, load.Settings);
-        ProcessChannel.WriteReport(report);
-        return failed ? NoResults : Results(result, window);
+        var handedOver = HandOver(report);
+        return failed || !handedOver ? NoResults : Results(result, window);
+    }
+
+    /// <summary>
+    /// Writes the report for the host, failed cases included. Without it the host has none of the load numbers, so a
+    /// report that cannot be written fails the case.
+    /// </summary>
+    private bool HandOver(LoadReport report)
+    {
+        if (ProcessChannel.TryWriteReport(report, out var problem)) return true;
+        Fail(problem);
+        return false;
     }
 
     /// <summary>Reports why the measured phase fails the case: a stuck worker, no call that succeeded, or a broken limit.</summary>
@@ -199,7 +207,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     /// </summary>
     private void DisposeValues(WorkerStates workers)
     {
-        if (_workersMayBeInCalls)
+        if (workers.MayBeInCalls)
         {
             Host.WriteLine("// LoadDotNet: no WorkerLocal value is disposed: a worker may still be inside a call that uses them.");
             return;

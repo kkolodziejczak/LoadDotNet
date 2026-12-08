@@ -18,17 +18,17 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 - G1 slice 2: open model (`TargetRps`), ramp-up, limits that fail a case, validation before the run,
   `LoadTests.ExitCode`, docs. On `master`, not on nuget.org yet.
 - G1 slice 3: state per worker (`WorkerLocal<T>`, `[WorkerSetup]`), `Load.Fail`, reasons for errors in the log and a
-  `Top error` column, the `SignedInUsers` HTTP sample, docs in `docs/workers.md`. On `feature/slice-3-users`.
+  `Top error` column, the `SignedInUsers` HTTP sample, docs in `docs/workers.md`. On `master`, not on nuget.org yet.
 
 ## Next: the rest of G1
 
 ### Slice 3 follow-ups (from the review of PR #1)
 
 - [ ] A failed call that returns between being recorded and leaving its call counts as abandoned (older than slice 3).
-- [ ] A `WindowOpening` observer that throws leaves the workers waiting at the start gate (older than slice 3).
-- [ ] A lost or unreadable report file is dropped without a message, and a report file that cannot be written loses the
+- [x] A `WindowOpening` observer that throws leaves the workers waiting at the start gate (older than slice 3).
+- [x] A lost or unreadable report file is dropped without a message, and a report file that cannot be written loses the
       result (older than slice 3).
-- [ ] `[GlobalCleanup]` and the disposal of kept values are skipped after any phase that threw, even when no worker
+- [x] `[GlobalCleanup]` and the disposal of kept values are skipped after any phase that threw, even when no worker
       can still be in a call.
 - [ ] Core API edges: a `LoadPhase` made without worker states never disposes their values; a setup run again after a
       failure replaces the failed attempt's values without disposing them; `DisposeValues` leaves workers marked set up.
@@ -135,9 +135,11 @@ Until then, one benchmark method can pick a visit at random, but its numbers are
   run.
 - No backward compatibility while in alpha (see [AGENTS.md](AGENTS.md#compatibility)). A report reader accepts only
   its own format version.
-- Once a worker may still be inside a call (abandoned, or a phase that ended with an exception), no kept value is
-  disposed: the call may use any of them, even one it reached without a `WorkerLocal`, so no snapshot can tell which
-  are safe.
+- Once a worker may still be inside a call (abandoned, or a phase that ended with an exception before it knew every
+  worker had left its calls), no kept value is disposed and `[GlobalCleanup]` does not run: the call may use any of
+  them, even one it reached without a `WorkerLocal`, so no snapshot can tell which are safe. `WorkerStates` decides it.
+- A report the host cannot read shows as `unreadable report` in `Top error`; one the case cannot write fails the case,
+  since without it the host has none of the load numbers.
 - Kept values are disposed once each: the same object, or equal copies of a struct. A struct that cannot be compared
   is disposed anyway and reported. All are compared before any is disposed.
 - Kept values are disposed in the reverse of the order their keys were first kept by any worker, so a value shared by

@@ -39,7 +39,10 @@ BenchmarkDotNet prints `NA` when a column does not apply to a row, and `-` when 
 - `Dropped` shows `NA` on closed-model rows (the closed model never drops arrivals) and `-` on open-model rows when zero arrivals were dropped.
 - Micro-benchmark rows show `NA` in every load column, and BenchmarkDotNet's `Error` column shows `NA` on load rows.
 - `Errors` shows `-` when zero calls failed, and so does `Top error`. `Top error` shows `NA` on a load row that has no
-  result to show, such as a case whose `[WorkerSetup]` failed.
+  result to show, such as a case whose `[WorkerSetup]` failed, and `unreadable report` on one whose process wrote a
+  report LoadDotNet could not read back, such as one cut short by a crash: its load columns stay empty.
+- A case whose process cannot write its report fails, and the log names the file:
+  `LoadDotNet: the report could not be written to …`.
 - Very fast methods can also show `p50` as `-`. On Windows, a clock tick is 100 ns, so calls shorter than 100 ns measure as zero.
 
 ## `EngineFactory`

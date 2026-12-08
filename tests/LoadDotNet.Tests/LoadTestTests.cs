@@ -188,6 +188,19 @@ public class LoadTestTests(BenchmarkRun run)
         Assert.Empty(run.LeftoverResultFiles);
 
     [Fact]
+    public void A_report_the_host_cannot_read_is_reported_instead_of_dropped() =>
+        Assert.Equal("unreadable report", run.TopError("PassesThenSpoilsItsReport"));
+
+    [Fact]
+    public void A_case_that_cannot_write_its_report_fails_and_says_where()
+    {
+        var report = run.Load("PassesButCannotReport");
+
+        Assert.False(report.Success);
+        Assert.Matches(@"LoadDotNet: the report could not be written to .*loaddotnet-\w+\.json", run.Log);
+    }
+
+    [Fact]
     public void A_method_level_load_test_keeps_the_micro_benchmark()
     {
         var micro = run.Micro("Sum");

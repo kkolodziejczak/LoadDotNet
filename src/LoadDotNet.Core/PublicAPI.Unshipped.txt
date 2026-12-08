@@ -120,6 +120,7 @@ LoadDotNet.Core.Workers.WorkerState.TryGetValue<T>(object! key, out T value) -> 
 LoadDotNet.Core.Workers.WorkerStates
 LoadDotNet.Core.Workers.WorkerStates.Count.get -> int
 LoadDotNet.Core.Workers.WorkerStates.DisposeValues() -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.ErrorCount!>!
+LoadDotNet.Core.Workers.WorkerStates.MayBeInCalls.get -> bool
 LoadDotNet.Core.Workers.WorkerStates.SetUp(LoadDotNet.Core.Workloads.Workload! setup) -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.ErrorCount!>!
 LoadDotNet.Core.Workers.WorkerStates.WorkerStates(int count) -> void
 LoadDotNet.Core.Workloads.Workload

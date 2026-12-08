@@ -23,6 +23,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
 {
     private readonly ConcurrentDictionary<BenchmarkCase, string> _pendingReports = new();
     private readonly ConditionalWeakTable<BenchmarkCase, LoadReport> _reports = new();
+    private readonly ConditionalWeakTable<BenchmarkCase, string> _unreadable = new();
 
     private LoadDiagnoser()
     {
@@ -66,8 +67,19 @@ internal sealed class LoadDiagnoser : IDiagnoser
     /// </summary>
     public LoadReport? ReportOf(BenchmarkCase benchmarkCase) => _reports.TryGetValue(benchmarkCase, out var report) ? report : null;
 
-    /// <summary>Called once the summary is printed: forgets the report files of processes that never exited.</summary>
-    public void DisplayResults(ILogger logger) => _pendingReports.Clear();
+    /// <summary>Why the report a case's process wrote could not be read; null when it was read, or there was none.</summary>
+    public string? WhyUnreadable(BenchmarkCase benchmarkCase) => _unreadable.TryGetValue(benchmarkCase, out var problem) ? problem : null;
+
+    /// <summary>
+    /// Called once the summary is printed, when its config has diagnosers: says why reports could not be read, and
+    /// forgets the report files of processes that never exited. The summary shows unread reports either way, in
+    /// <see cref="TopErrorColumn"/>.
+    /// </summary>
+    public void DisplayResults(ILogger logger)
+    {
+        foreach (var (benchmarkCase, problem) in _unreadable) logger.WriteLineError($"// LoadDotNet: {benchmarkCase.DisplayInfo}: {problem}");
+        _pendingReports.Clear();
+    }
 
     public IEnumerable<ValidationError> Validate(ValidationParameters validationParameters) =>
         LoadCaseRules.Check(validationParameters.Benchmarks);
@@ -80,8 +92,9 @@ internal sealed class LoadDiagnoser : IDiagnoser
 
     private void TakeReport(BenchmarkCase benchmarkCase)
     {
-        if (!_pendingReports.TryRemove(benchmarkCase, out var path) || ProcessChannel.TakeReport(path) is not { } report) return;
-        _reports.AddOrUpdate(benchmarkCase, report);
+        if (!_pendingReports.TryRemove(benchmarkCase, out var path)) return;
+        if (ProcessChannel.TakeReport(path, out var problem) is { } report) _reports.AddOrUpdate(benchmarkCase, report);
+        else if (problem is not null) _unreadable.AddOrUpdate(benchmarkCase, problem);
     }
 
     private static bool IsLoadCase(BenchmarkCase benchmarkCase) => LoadEngineFactory.SettingsOf(benchmarkCase.Job) is not null;
