@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace LoadDotNet.Core.Recording;
 
@@ -17,25 +19,28 @@ internal sealed class ErrorTally
     public const int MaxReasonLength = 200;
 
     /// <summary>
-    /// How much of a reason is read: enough for <see cref="MaxReasonLength"/> characters once white space is laid out,
-    /// so a failed call that gives a whole response body costs no more than one with a short message.
+    /// How much of a reason is laid out, from its first character of text: enough for <see cref="MaxReasonLength"/>
+    /// characters once white space is laid out, so a failed call that gives a whole response body lays out no more of it
+    /// than that.
     /// </summary>
     private const int MaxReadLength = 4 * MaxReasonLength;
 
     // Stryker disable once Arithmetic : the last characters, U+FFFE and U+FFFF, are neither white space nor control characters.
-    private static readonly char[] Separators =
+    private static readonly char[] SeparatorChars =
         [.. Enumerable.Range(0, char.MaxValue + 1).Select(code => (char)code).Where(c => char.IsWhiteSpace(c) || char.IsControl(c))];
+
+    private static readonly SearchValues<char> Separators = SearchValues.Create(SeparatorChars);
 
     private readonly Dictionary<string, Held> _held = new(StringComparer.Ordinal);
     private bool _replacedAny;
 
     /// <summary>
     /// The reason of a call that threw: the exception's type and the start of its message, no more of it than a reason
-    /// reads. An exception whose message cannot be read gives its type alone.
+    /// reads. An exception whose message cannot be read, or is null, gives its type alone.
     /// </summary>
     public static string ReasonOf(Exception exception)
     {
-        string message;
+        string? message;
         try
         {
             message = exception.Message;
@@ -44,8 +49,13 @@ internal sealed class ErrorTally
         {
             return exception.GetType().Name;
         }
-        return string.Concat(exception.GetType().Name, ": ", message.AsSpan(0, Math.Min(message.Length, MaxReadLength)));
+        return message is null
+            ? exception.GetType().Name
+            : string.Concat(exception.GetType().Name, ": ", message.AsSpan(0, Math.Min(message.Length, MaxReadLength)));
     }
+
+    /// <summary>Whether a reason has text: a character that is neither white space nor a control character.</summary>
+    public static bool HasText(string reason) => reason.AsSpan().ContainsAnyExcept(Separators);
 
     public void Add(string reason)
     {
@@ -96,23 +106,38 @@ internal sealed class ErrorTally
 
     /// <summary>
     /// The reason on one line: runs of white space and control characters become one space, and a reason longer than
-    /// <see cref="MaxReasonLength"/> ends in "…", never in half a character. Only failed calls pay for it, and for no
-    /// more than <see cref="MaxReadLength"/> characters.
+    /// <see cref="MaxReasonLength"/> ends in "…", never in half a character. Only failed calls pay for it: they lay out
+    /// no more than <see cref="MaxReadLength"/> characters, and look past those only for more text.
     /// </summary>
     private static string OneLine(string reason)
     {
-        var unread = reason.Length > MaxReadLength;
-        var line = string.Join(' ', (unread ? reason[..MaxReadLength] : reason).Split(Separators, StringSplitOptions.RemoveEmptyEntries));
-        return line.Length <= MaxReasonLength && !unread ? line : Cut(line);
+        var start = reason.AsSpan().IndexOfAnyExcept(Separators);
+        // Stryker disable once String : every reason has text: Fail refuses one without, and an exception's starts with its type.
+        if (start < 0) return "";
+        var end = Math.Min(reason.Length, start + MaxReadLength);
+        var unread = reason.AsSpan(end).ContainsAnyExcept(Separators);
+        var line = string.Join(' ', reason[start..end].Split(SeparatorChars, StringSplitOptions.RemoveEmptyEntries));
+        return WellFormed(line.Length <= MaxReasonLength && !unread ? line : Cut(line));
     }
 
-    /// <summary>The start of a line that goes on, ending in "…" within <see cref="MaxReasonLength"/> characters.</summary>
+    /// <summary>
+    /// The start of a line that goes on, ending in "…" within <see cref="MaxReasonLength"/> characters. The line has
+    /// text, since it starts at the reason's first.
+    /// </summary>
     private static string Cut(string line)
     {
         var kept = Math.Min(line.Length, MaxReasonLength - 1);
-        if (kept > 0 && char.IsHighSurrogate(line[kept - 1])) kept--;
+        if (char.IsHighSurrogate(line[kept - 1])) kept--;
         return string.Concat(line.AsSpan(0, kept), "…");
     }
+
+    /// <summary>
+    /// The line with each half of a surrogate pair that has no other half as U+FFFD, since a log written as UTF-8, such
+    /// as BenchmarkDotNet's, refuses it.
+    /// </summary>
+    // Stryker disable once Conditional : encoding a well-formed line gives it back; the check only spares it the copy.
+    private static string WellFormed(string line) =>
+        line.AsSpan().ContainsAnyInRange('\uD800', '\uDFFF') ? Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(line)) : line;
 
     /// <summary>
     /// A reason held: its rank, which decides what is replaced, and the rank of the reason it replaced, which it started

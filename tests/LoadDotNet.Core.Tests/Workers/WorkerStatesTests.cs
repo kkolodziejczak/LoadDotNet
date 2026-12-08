@@ -293,20 +293,73 @@ public class WorkerStatesTests
     }
 
     [Fact]
-    public void A_struct_that_cannot_be_compared_is_reported_and_keeps_no_other_value_from_being_disposed()
+    public void A_value_several_workers_keep_is_disposed_after_the_values_each_of_them_kept_after_it()
+    {
+        var workers = new WorkerStates(2);
+        var connection = new Disposable();
+        var sessionsAfterTheConnection = 0;
+        workers.SetUp(new Workload.Sync(() =>
+        {
+            WorkerState.Current!.SetValue(_key, connection);
+            WorkerState.Current.SetValue(new object(), new Disposable(onDispose: () =>
+            {
+                if (connection.Disposals > 0) Interlocked.Increment(ref sessionsAfterTheConnection);
+            }));
+        }));
+
+        workers.DisposeValues();
+
+        Assert.Equal(0, sessionsAfterTheConnection);
+        Assert.Equal(1, connection.Disposals);
+    }
+
+    [Fact]
+    public void Equal_copies_of_a_struct_that_changes_as_it_is_disposed_are_disposed_once()
+    {
+        var workers = new WorkerStates(2);
+        var resource = new Disposable();
+        var lease = new Lease(resource);
+        workers.SetUp(new Workload.Sync(() => WorkerState.Current!.SetValue(_key, lease)));
+
+        workers.DisposeValues();
+
+        Assert.Equal(1, resource.Disposals);
+    }
+
+    [Fact]
+    public void A_struct_that_cannot_be_compared_is_still_disposed_and_reported()
+    {
+        var workers = new WorkerStates(1);
+        var own = new Disposable();
+        var resource = new Disposable();
+        workers.SetUp(new Workload.Sync(() =>
+        {
+            WorkerState.Current!.SetValue(new object(), own);
+            WorkerState.Current.SetValue(new object(), new Unhashable(resource));
+        }));
+
+        var failures = workers.DisposeValues();
+
+        Assert.Equal(1, own.Disposals);
+        Assert.Equal(1, resource.Disposals);
+        Assert.Equal([new ErrorCount("InvalidOperationException: no hash", 1)], failures);
+    }
+
+    [Fact]
+    public void A_value_whose_disposal_throws_an_exception_without_a_message_keeps_no_other_from_being_disposed()
     {
         var workers = new WorkerStates(1);
         var own = new Disposable();
         workers.SetUp(new Workload.Sync(() =>
         {
             WorkerState.Current!.SetValue(new object(), own);
-            WorkerState.Current.SetValue(new object(), new Unhashable());
+            WorkerState.Current.SetValue(new object(), new FailsToDispose(new MessagelessException()));
         }));
 
         var failures = workers.DisposeValues();
 
         Assert.Equal(1, own.Disposals);
-        Assert.Equal([new ErrorCount("InvalidOperationException: no hash", 1)], failures);
+        Assert.Equal([new ErrorCount(nameof(MessagelessException), 1)], failures);
     }
 
     [Fact]
@@ -426,12 +479,31 @@ public class WorkerStatesTests
         }
     }
 
-    /// <summary>A disposable struct whose equality cannot be computed.</summary>
-    private readonly struct Unhashable : IDisposable
+    private sealed class FailsToDispose(Exception thrown) : IDisposable
     {
+        public void Dispose() => throw thrown;
+    }
+
+    /// <summary>
+    /// A struct that owns a resource and remembers that it released it, so a copy that was disposed no longer equals one
+    /// that was not, by the field-by-field equality of a struct.
+    /// </summary>
+    private struct Lease(Disposable resource) : IDisposable
+    {
+        private bool _released;
+
         public void Dispose()
         {
+            if (_released) return;
+            resource.Dispose();
+            _released = true;
         }
+    }
+
+    /// <summary>A disposable struct whose equality cannot be computed.</summary>
+    private readonly struct Unhashable(Disposable resource) : IDisposable
+    {
+        public void Dispose() => resource.Dispose();
 
         public override bool Equals(object? obj) => throw new InvalidOperationException("no equality");
 

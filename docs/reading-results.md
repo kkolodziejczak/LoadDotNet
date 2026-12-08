@@ -26,7 +26,7 @@ LoadDotNet adds seven columns in this order, and an eighth, `Top error`, when ca
 | `Max` | Slowest successful call under load. |
 | `Errors` | Number of calls that failed: they threw, or called `Load.Fail("reason")`. Failed calls are counted here and excluded from latency percentiles. |
 | `Dropped` | Open model only: arrivals offered but never called, because every worker was busy and the queue was full, the pacer could not keep up, or the drain timeout ended the phase first. |
-| `Top error` | Shown only when a case in the summary had failed calls: the most common reason and how many calls failed for it, such as `2,500 × TimeoutException: too slow`. A reason is the exception's type and message, or the text given to `Load.Fail`, on one line. The log keeps up to 200 characters of it; the column shows up to 60, and a `\|` in it as `¦`. Each worker holds up to 64 different reasons; once one sees more, the counts are lower bounds, shown as `≥ 2,500 × …`, and the order may differ from the truth. |
+| `Top error` | Shown only when a case in the summary had failed calls: the most common reason and how many calls failed for it, such as `2,500 × TimeoutException: too slow`. A reason is the exception's type and message, or the text given to `Load.Fail`, on one line, with half a surrogate pair shown as `�`. The log keeps up to 200 characters of it; the column shows up to 60, and a `\|` in it as `¦`. Each worker holds up to 64 different reasons; once one sees more, the counts are lower bounds, shown as `≥ 2,500 × …`, and the order may differ from the truth. |
 
 ## `Mean` and `Ratio` under load
 

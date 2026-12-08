@@ -116,17 +116,38 @@ public class WorkerTests(BenchmarkRun run)
     [Fact]
     public void No_value_is_disposed_once_a_worker_was_abandoned_since_its_call_may_still_use_it()
     {
-        Assert.Contains("// LoadDotNet: no WorkerLocal value is disposed: a worker abandoned in a call may still use any of them.", run.Log, StringComparison.Ordinal);
+        Assert.Contains("// LoadDotNet: no WorkerLocal value is disposed: a worker may still be inside a call that uses them.", run.Log, StringComparison.Ordinal);
         Assert.DoesNotContain("// HangsWhileOthersFail: a session was disposed.", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void No_value_is_disposed_when_the_phase_ends_with_an_exception_while_a_call_still_runs()
+    {
+        var report = run.Load("InterruptsWhileInACall");
+
+        Assert.False(report.Success);
+        Assert.Contains("LoadDotNet: ThreadInterruptedException", run.Log, StringComparison.Ordinal);
+        Assert.DoesNotContain("// InterruptsTheEngine: a session was disposed.", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_value_that_fails_to_dispose_fails_the_case_even_when_every_call_succeeded()
+    {
+        var report = run.Load("SucceedsUntilDisposed");
+
+        Assert.False(report.Success);
+        Assert.Contains("LoadDotNet: disposing WorkerLocal values failed: 2 × InvalidOperationException: close failed", run.Log, StringComparison.Ordinal);
     }
 
     [Fact]
     public void A_case_that_has_no_report_shows_no_top_error_rather_than_none() =>
         Assert.Equal("NA", run.TopError("NeverCalled"));
 
-    [Fact]
-    public void A_failure_outside_a_worker_still_needs_a_reason() =>
-        Assert.Throws<ArgumentException>(() => Load.Fail(" "));
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("\u0007")]
+    public void A_failure_outside_a_worker_still_needs_a_reason(string reason) =>
+        Assert.Throws<ArgumentException>(() => Load.Fail(reason));
 
     [Fact]
     public void A_worker_local_value_is_only_there_inside_a_load_job()

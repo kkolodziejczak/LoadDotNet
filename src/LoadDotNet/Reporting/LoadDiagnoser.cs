@@ -22,8 +22,7 @@ namespace LoadDotNet.Reporting;
 internal sealed class LoadDiagnoser : IDiagnoser
 {
     private readonly ConcurrentDictionary<BenchmarkCase, string> _pendingReports = new();
-    private readonly ConcurrentDictionary<BenchmarkCase, LoadReport> _reports = new();
-    private readonly ConditionalWeakTable<BenchmarkCase, LoadReport> _taken = new();
+    private readonly ConditionalWeakTable<BenchmarkCase, LoadReport> _reports = new();
 
     private LoadDiagnoser()
     {
@@ -52,7 +51,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
 
     public IEnumerable<Metric> ProcessResults(DiagnoserResults results)
     {
-        if (!_reports.TryRemove(results.BenchmarkCase, out var report)) return [];
+        if (ReportOf(results.BenchmarkCase) is not { } report) return [];
         return report.Metrics
             .Select(metric => (Descriptor: LoadMetricDescriptor.For(metric.Key), metric.Value))
             .Where(metric => metric.Descriptor is not null)
@@ -65,16 +64,10 @@ internal sealed class LoadDiagnoser : IDiagnoser
     /// is not a load case or wrote none. Kept as long as the case is, so a summary exported again after the run still
     /// shows it.
     /// </summary>
-    public LoadReport? ReportOf(BenchmarkCase benchmarkCase) => _taken.TryGetValue(benchmarkCase, out var report) ? report : null;
+    public LoadReport? ReportOf(BenchmarkCase benchmarkCase) => _reports.TryGetValue(benchmarkCase, out var report) ? report : null;
 
-    /// <summary>
-    /// Called once the summary is printed: drops the reports of cases that failed and were never asked for results.
-    /// </summary>
-    public void DisplayResults(ILogger logger)
-    {
-        _pendingReports.Clear();
-        _reports.Clear();
-    }
+    /// <summary>Called once the summary is printed: forgets the report files of processes that never exited.</summary>
+    public void DisplayResults(ILogger logger) => _pendingReports.Clear();
 
     public IEnumerable<ValidationError> Validate(ValidationParameters validationParameters) =>
         LoadCaseRules.Check(validationParameters.Benchmarks);
@@ -88,8 +81,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
     private void TakeReport(BenchmarkCase benchmarkCase)
     {
         if (!_pendingReports.TryRemove(benchmarkCase, out var path) || ProcessChannel.TakeReport(path) is not { } report) return;
-        _reports[benchmarkCase] = report;
-        _taken.AddOrUpdate(benchmarkCase, report);
+        _reports.AddOrUpdate(benchmarkCase, report);
     }
 
     private static bool IsLoadCase(BenchmarkCase benchmarkCase) => LoadEngineFactory.SettingsOf(benchmarkCase.Job) is not null;

@@ -6,6 +6,7 @@ using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Reports;
 using LoadDotNet.Binding;
 using LoadDotNet.Configuration;
+using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Reporting;
 using LoadDotNet.Core.Running;
 using LoadDotNet.Core.Workers;
@@ -104,12 +105,16 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     }
 
     /// <summary>
-    /// Runs the case. The values the workers kept are disposed at the end, however it ends, unless a worker was
-    /// abandoned in a call that may still use them.
+    /// Runs the case. The values the workers kept are disposed at the end, however it ends, unless a worker may still
+    /// be inside a call that uses them.
     /// </summary>
     private RunResults Measure()
     {
-        if (!CanRun(parameters, out var settings, out var problem)) return Fail(problem);
+        if (!CanRun(parameters, out var settings, out var problem))
+        {
+            Fail(problem);
+            return NoResults;
+        }
         var runnable = parameters.WorkloadActionNoUnroll.Target!;
         var load = new LoadCase(WorkloadBinder.Bind(runnable), WorkerSetupMethod.Bind(runnable), new WorkerStates(settings.Workers), settings);
         Host.WriteLine($"// LoadDotNet: {settings.Describe()}");
@@ -123,11 +128,12 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         }
     }
 
-    private RunResults Fail(string problem)
-    {
-        Host.SendError($"LoadDotNet: {problem}");
-        return NoResults;
-    }
+    /// <summary>Reports why the case fails; BenchmarkDotNet then drops the case's numbers.</summary>
+    private void Fail(string problem) => Host.SendError($"LoadDotNet: {problem}");
+
+    /// <summary>Failures counted exactly, as setups and disposals are, so their sum is how many failed.</summary>
+    private static string Describe(IReadOnlyList<ErrorCount> failures) =>
+        LoadReport.DescribeReasons(failures, failures.Sum(failure => failure.Count));
 
     /// <summary>Same load, discarded: tiers up the JIT and fills connection pools. False when a setup failed or a call hung.</summary>
     private bool Warmup(LoadCase load) =>
@@ -155,7 +161,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         if (load.Setup is null) return true;
         var failures = load.Workers.SetUp(load.Setup);
         if (failures.Count == 0) return true;
-        Fail($"[WorkerSetup] failed, so the case has no result: {LoadReport.DescribeReasons(failures, failures.Sum(failure => failure.Count))}");
+        Fail($"[WorkerSetup] failed, so the case has no result: {Describe(failures)}");
         return false;
     }
 
@@ -187,18 +193,18 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     }
 
     /// <summary>
-    /// Disposes what the workers kept, or says why it does not. A value that throws is reported, as a [GlobalCleanup]
-    /// that throws is.
+    /// Disposes what the workers kept, or says why it does not: a worker may still be inside a call, which may use any
+    /// value, as it does for [GlobalCleanup]. A value that throws fails the case, as a [GlobalCleanup] that throws is
+    /// reported.
     /// </summary>
     private void DisposeValues(WorkerStates workers)
     {
-        if (workers.AnyAbandoned)
+        if (_workersMayBeInCalls)
         {
-            Host.WriteLine("// LoadDotNet: no WorkerLocal value is disposed: a worker abandoned in a call may still use any of them.");
+            Host.WriteLine("// LoadDotNet: no WorkerLocal value is disposed: a worker may still be inside a call that uses them.");
             return;
         }
-        var failures = workers.DisposeValues();
-        if (failures.Count > 0) Fail($"disposing WorkerLocal values failed: {LoadReport.DescribeReasons(failures, failures.Sum(failure => failure.Count))}");
+        if (workers.DisposeValues() is { Count: > 0 } failures) Fail($"disposing WorkerLocal values failed: {Describe(failures)}");
     }
 
     /// <summary>The numbers of the measured phase, and why calls failed, logged even when a limit then fails the case.</summary>

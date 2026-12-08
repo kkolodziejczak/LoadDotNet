@@ -17,6 +17,9 @@ public sealed class WorkerState
 {
     private static readonly AsyncLocal<WorkerState?> CurrentState = new();
 
+    /// <summary>The place of the last key first kept, counted across every worker.</summary>
+    private static long _lastPlace;
+
     private readonly Lock _adding = new();
     private Entry[] _values = [];
     private string? _failure;
@@ -36,11 +39,34 @@ public sealed class WorkerState
     /// Marks the call this worker is making as failed: it counts as an error with this reason and is not timed, as if it
     /// had thrown, but it runs on to its end. The first reason a call gives is the one counted.
     /// </summary>
-    /// <param name="reason">Why the call failed, such as "HTTP 503"; not empty.</param>
+    /// <param name="reason">Why the call failed, such as "HTTP 503"; some text, not only white space or control characters.</param>
     public void Fail(string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        ThrowIfNoText(reason);
         Interlocked.CompareExchange(ref _failure, reason, null);
+    }
+
+    /// <summary>
+    /// Marks the call the current worker is making as failed, as <see cref="Fail"/> does; outside a worker, where there
+    /// is no call to mark, returns false. The reason is checked either way.
+    /// </summary>
+    /// <param name="reason">Why the call failed, such as "HTTP 503"; some text, not only white space or control characters.</param>
+    /// <returns>False when this code runs for no worker.</returns>
+    public static bool TryFailCurrent(string reason)
+    {
+        if (Current is { } state)
+        {
+            state.Fail(reason);
+            return true;
+        }
+        ThrowIfNoText(reason);
+        return false;
+    }
+
+    private static void ThrowIfNoText(string reason)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        if (!ErrorTally.HasText(reason)) throw new ArgumentException("A reason needs some text, not only white space or control characters.", nameof(reason));
     }
 
     /// <summary>Finds the value this worker keeps for a key.</summary>
@@ -70,7 +96,7 @@ public sealed class WorkerState
         lock (_adding)
         {
             if (Find<T>(key) is { } keptMeanwhile) keptMeanwhile.Value = value;
-            else Volatile.Write(ref _values, [.. _values, new Entry(key, new StrongBox<T>(value))]);
+            else Volatile.Write(ref _values, [.. _values, new Entry(key, new StrongBox<T>(value), Interlocked.Increment(ref _lastPlace))]);
         }
     }
 
@@ -88,23 +114,33 @@ public sealed class WorkerState
     /// <summary>
     /// Why the call that just returned failed, or null: the reason it gave, else what it threw. The exception is read
     /// only when the call gave no reason, since reading a custom exception's message can be slow. The next call starts
-    /// without a reason. Runs after every call, so a call that neither gave a reason nor threw costs one read.
+    /// without a reason, even one given while the message was read. Runs after every call, so a call that neither gave
+    /// a reason nor threw costs one read.
     /// </summary>
     /// <param name="thrown">What the call threw, or null.</param>
-    internal string? FailureOf(Exception? thrown) =>
-        TakeReason() ?? (thrown is null ? null : ErrorTally.ReasonOf(thrown));
+    internal string? FailureOf(Exception? thrown)
+    {
+        if (TakeReason() is { } given) return given;
+        if (thrown is null) return null;
+        var reason = ErrorTally.ReasonOf(thrown);
+        TakeReason();
+        return reason;
+    }
 
     // Stryker disable once Conditional : always exchanging gives the same result; the read only spares calls that gave no reason the cost.
     private string? TakeReason() => Volatile.Read(ref _failure) is null ? null : Interlocked.Exchange(ref _failure, null);
 
-    /// <summary>Every value kept, and forgets them. Under the lock that adds values, so none added meanwhile is lost.</summary>
-    internal object?[] TakeValues()
+    /// <summary>
+    /// Every value kept, with the place its key was first kept in among all workers' keys, and forgets them. Under the
+    /// lock that adds values, so none added meanwhile is lost.
+    /// </summary>
+    internal (object? Value, long Place)[] TakeValues()
     {
         lock (_adding)
         {
-            return [.. Interlocked.Exchange(ref _values, []).Select(entry => entry.Box.Value)];
+            return [.. Interlocked.Exchange(ref _values, []).Select(entry => (entry.Box.Value, entry.Place))];
         }
     }
 
-    private sealed record Entry(object Key, IStrongBox Box);
+    private sealed record Entry(object Key, IStrongBox Box, long Place);
 }
