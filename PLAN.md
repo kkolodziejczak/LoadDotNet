@@ -154,4 +154,5 @@ Until then, one benchmark method can pick a visit at random, but its numbers are
 - A broken limit fails the case in BenchmarkDotNet. The ramp-up is part of the measured window; throughput counts only
   after it.
 - No distributed load.
-- Mutation testing runs after the tests pass. Mutants that CI cannot test reliably are skipped with a reason.
+- Mutation testing runs on all of the core for every release, before signing, and weekly on `master`; pull requests
+  do not run it, to keep their checks short. Mutants that CI cannot test reliably are skipped with a reason.

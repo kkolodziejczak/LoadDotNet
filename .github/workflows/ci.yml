@@ -4,13 +4,45 @@ on:
   push:
     branches: [master]
   pull_request:
+  # Mutation testing runs on master once a week, when master changed since the last weekly run that passed; every
+  # release runs it too (release.yml).
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # A weekly run of a master that has not moved since the last weekly run that passed would only repeat it.
+  changes:
+    name: Master changed since the last weekly run
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - name: Compare with the last weekly run that passed
+        id: compare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            echo "master is still at $last, which the last weekly run passed: nothing to test."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build and test (${{ matrix.os }})
+    needs: changes
+    # Runs for every push and pull request, where there is no comparison, and for a weekly run when master changed.
+    if: ${{ !cancelled() && (needs.changes.result == 'skipped' || needs.changes.outputs.changed == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -61,7 +93,9 @@ jobs:
 
   mutation:
     name: Mutation testing (core)
-    # Mutants are only worth testing against a suite that passes: wait for both build-and-test jobs.
+    # Weekly on master and on demand, not on every push or pull request: it takes as long as the rest of CI several
+    # times over. Every release runs it before signing. Mutants are only worth testing against a suite that passes.
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -81,24 +115,6 @@ jobs:
       - name: Restore tools
         run: dotnet tool restore
 
-      # Pushes to master mutate all of the core. Pull requests mutate only the core files they change, listed with
-      # plain git, which reads this SHA-256 repository (Stryker's own --since goes through libgit2). The commit under
-      # test is the pull request's merge commit, so its first parent is the base it was merged onto.
       - name: Stryker
         working-directory: tests/LoadDotNet.Core.Tests
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            dotnet stryker
-            exit
-          fi
-          git diff -z --name-only --diff-filter=d HEAD^1 HEAD -- ':(glob)../../src/LoadDotNet.Core/**/*.cs' > "$RUNNER_TEMP/changed"
-          mapfile -d '' -t changed < "$RUNNER_TEMP/changed"
-          if [ ${#changed[@]} -eq 0 ]; then
-            echo "No core source file changed: nothing to mutate."
-            exit
-          fi
-          mutate=()
-          for file in "${changed[@]}"; do mutate+=(--mutate "**/${file#src/LoadDotNet.Core/}"); done
-          printf 'Mutating %s\n' "${changed[@]}"
-          dotnet stryker "${mutate[@]}"
+        run: dotnet stryker
