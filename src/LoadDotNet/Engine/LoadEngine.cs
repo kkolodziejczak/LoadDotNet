@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Reflection;
 using BenchmarkDotNet.Characteristics;
 using BenchmarkDotNet.Engines;
 using BenchmarkDotNet.Jobs;
@@ -106,21 +105,8 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     {
         var runnable = parameters.WorkloadActionNoUnroll.Target!;
         var problems = IterationHooks.AreUsedBy(parameters) ? [IterationHooks.Problem]
-            : WorkerSetupMethod.Problems(runnable.GetType()).Concat(MixUsers.Problems(runnable.GetType(), () => BenchmarkMethod(runnable), settings.IsMix));
+            : WorkerSetupMethod.Problems(runnable.GetType()).Concat(MixUsers.Problems(runnable.GetType(), settings.IsMix));
         return problems.Select(problem => $"this benchmark {problem}").FirstOrDefault();
-    }
-
-    /// <summary>The benchmark method, or null when it cannot be found: binding it then says why, inside the run.</summary>
-    private static MethodInfo? BenchmarkMethod(object runnable)
-    {
-        try
-        {
-            return BenchmarkMethodLocator.Find(runnable);
-        }
-        catch (NotSupportedException)
-        {
-            return null;
-        }
     }
 
     /// <summary>

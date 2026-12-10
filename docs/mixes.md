@@ -113,5 +113,6 @@ took:
 
 BenchmarkDotNet sees the mix as the case of its first `[User]` method, so filter by the class:
 `--filter *ShopVisitors*`. A `[User]` method never runs alone, nor under another job of the class such as
-`[SimpleJob]`; other `[Benchmark]` methods of the class run under those jobs, never in the mix. A `[User]` method in
-a class without `[LoadMix]` is rejected before the run, and its case fails.
+`[SimpleJob]`; other `[Benchmark]` methods of the class run under those jobs, never in the mix. A class with `[User]`
+methods but no `[LoadMix]` gets one row, under the job `NotInAMix`, which fails with the reason before any of its code
+runs.

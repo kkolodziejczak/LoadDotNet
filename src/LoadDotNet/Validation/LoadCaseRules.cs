@@ -25,7 +25,7 @@ internal static class LoadCaseRules
         (benchmarkCase, _) => Problem(benchmarkCase.Descriptor.IterationSetupMethod is not null || benchmarkCase.Descriptor.IterationCleanupMethod is not null,
             IterationHooks.Problem),
         (benchmarkCase, _) => WorkerSetupMethod.Problems(benchmarkCase.Descriptor.Type),
-        (benchmarkCase, settings) => MixUsers.Problems(benchmarkCase.Descriptor.Type, () => benchmarkCase.Descriptor.WorkloadMethod, settings.IsMix),
+        (benchmarkCase, settings) => MixUsers.Problems(benchmarkCase.Descriptor.Type, settings.IsMix),
         (_, settings) => settings.Problems().Select(problem => $"has a [{(settings.IsMix ? "LoadMix" : "LoadTest")}] setting out of range: {problem}"),
     ];
 

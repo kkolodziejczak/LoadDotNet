@@ -1,4 +1,5 @@
 using System.Globalization;
+using LoadDotNet.Tests.Benchmarks;
 
 namespace LoadDotNet.Tests;
 
@@ -60,14 +61,21 @@ public class MixTests(BenchmarkRun run)
         Assert.Matches(@"// \* LoadDotNet steps: TakesSteps\.LogsInThenReads: Load-2w-0\.3s-0s-warmup \*\r?\n\| Step +\| +Count \|", run.Log);
     }
 
-    [Fact]
-    public void A_user_method_outside_a_mix_is_rejected_and_its_case_fails()
+    [Theory]
+    [InlineData(nameof(HasAUserOutsideAMix))]
+    [InlineData(nameof(HasALoneUser))]
+    public void A_user_method_outside_a_mix_never_runs_alone_and_its_one_case_fails_with_the_reason(string type)
     {
-        var report = run.Load("VisitsAlone");
+        var report = Assert.Single(run.Summary.Reports, report => report.BenchmarkCase.Descriptor.Type.Name == type);
 
+        Assert.Equal(("Mix", "NotInAMix"), (report.BenchmarkCase.Descriptor.WorkloadMethodDisplayInfo, report.BenchmarkCase.Job.ResolvedId));
         Assert.False(report.Success);
-        Assert.Contains("is a [User] method, which runs only in a class with [LoadMix].", run.Log, StringComparison.Ordinal);
+        Assert.Contains("this benchmark has [User] methods, which run only in a class with [LoadMix].", run.Log, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_mix_has_no_case_for_the_profile_its_user_methods_bring() =>
+        Assert.DoesNotContain(run.Summary.BenchmarksCases, benchmarkCase => benchmarkCase.Job.ResolvedId == "NotInAMix" && benchmarkCase.Descriptor.Type.Name == "VisitsAShop");
 
     [Fact]
     public void A_user_type_that_cannot_await_its_steps_is_rejected_and_the_mix_fails()

@@ -31,17 +31,17 @@ internal static class MixUsers
     /// <summary>Whether a method is one of a mix's user types.</summary>
     public static bool IsUser(MethodInfo method) => method.IsDefined(typeof(UserAttribute));
 
+    /// <summary>Whether the class is a mix: it has [LoadMix].</summary>
+    public static bool IsMix(Type type) => type.IsDefined(typeof(LoadMixAttribute), inherit: true);
+
     /// <summary>
-    /// Why a load case cannot run as what it is, in its own terms: a mix whose [User] methods cannot run, or a [User]
-    /// method in a case that is not a mix. Empty when it can.
+    /// Why a load case cannot run as what it is, in its class's terms: for a mix case, a class without [LoadMix], whose
+    /// [User] methods brought the case to fail with this, or [User] methods that cannot run. Empty when it can.
     /// </summary>
-    /// <param name="type">The case's class.</param>
-    /// <param name="method">The case's method; read only for a case that is not a mix.</param>
-    /// <param name="isMix">Whether the case runs a mix.</param>
-    public static IEnumerable<string> Problems(Type type, Func<MethodInfo?> method, bool isMix) =>
-        isMix ? Problems(type)
-        : method() is { } benchmark && IsUser(benchmark) ? ["is a [User] method, which runs only in a class with [LoadMix]."]
-        : [];
+    public static IEnumerable<string> Problems(Type type, bool isMix) =>
+        !isMix ? []
+        : !IsMix(type) ? ["has [User] methods, which run only in a class with [LoadMix]."]
+        : Problems(type);
 
     /// <summary>Why the [User] methods of a class cannot run as a mix, in the class's terms; empty when they can.</summary>
     private static IEnumerable<string> Problems(Type type)

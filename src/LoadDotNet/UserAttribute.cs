@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Configs;
+using LoadDotNet.Mixes;
 
 namespace LoadDotNet;
 
@@ -10,11 +12,19 @@ namespace LoadDotNet;
 /// </summary>
 /// <remarks>
 /// It is a [Benchmark] attribute underneath, so BenchmarkDotNet finds the class; the mix runs as one case, shown as
-/// the row "Mix". [User] methods run only in a mix: never alone, nor under another job of the class.
+/// the row "Mix". [User] methods run only in a mix: never alone, nor under another job of the class. A class with
+/// [User] methods but no [LoadMix] gets one row, under the job <c>NotInAMix</c>, which fails with the reason.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method)]
-public sealed class UserAttribute : BenchmarkAttribute
+public sealed class UserAttribute : BenchmarkAttribute, IConfigSource
 {
+    /// <summary>
+    /// A mix profile of its own, which the mix filter keeps only in a class without [LoadMix]: there it gives the class
+    /// the case that fails with the reason, since such a class may have no LoadDotNet attribute that could. It never
+    /// runs a visit.
+    /// </summary>
+    private static readonly IConfig Rules = new LoadMixAttribute { Name = MixFilter.NotInAMix, Workers = 1 }.Config;
+
     /// <summary>Marks a method as a user type of its class's mix.</summary>
     /// <param name="sourceCodeLineNumber">Filled in by the compiler, for BenchmarkDotNet's links to the source.</param>
     /// <param name="sourceCodeFile">Filled in by the compiler, for BenchmarkDotNet's links to the source.</param>
@@ -26,4 +36,7 @@ public sealed class UserAttribute : BenchmarkAttribute
     /// 1,000,000. Shares 3 and 1 give about three visits of the first type for each of the second.
     /// </summary>
     public int Share { get; set; } = 1;
+
+    /// <summary>What makes a [User] method in a class without [LoadMix] fail with the reason instead of running alone.</summary>
+    public IConfig Config => Rules;
 }

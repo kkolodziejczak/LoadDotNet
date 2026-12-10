@@ -43,6 +43,7 @@ LoadDotNet.LoadTestAttribute
 LoadDotNet.LoadTestAttribute.LoadTestAttribute() -> void
 LoadDotNet.LoadTests
 LoadDotNet.UserAttribute
+LoadDotNet.UserAttribute.Config.get -> BenchmarkDotNet.Configs.IConfig!
 LoadDotNet.UserAttribute.Share.get -> int
 LoadDotNet.UserAttribute.Share.set -> void
 LoadDotNet.UserAttribute.UserAttribute(int sourceCodeLineNumber = 0, string! sourceCodeFile = "") -> void

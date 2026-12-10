@@ -90,7 +90,9 @@ How G2.1 settled what the spike left open (branch `spike/g2-several-methods`, no
 - `[User]` derives from `[Benchmark]`, so BenchmarkDotNet finds a class without a `[Benchmark]` method. A filter from
   `[LoadMix]` keeps the first `[User]` method's case under each mix job, drops `[User]` methods under other jobs, and
   drops other `[Benchmark]` methods under mix jobs. The engine binds every `[User]` method of the generated runnable,
-  which inherits the user's class. A mix with no `[User]` method keeps its first `[Benchmark]` method's case, which
+  which inherits the user's class. BenchmarkDotNet validates with the class's config only, so `[User]` cannot bring a
+  validator; it brings a mix profile, `NotInAMix`, and the filter, which keeps that profile only in a class without
+  `[LoadMix]`, where its case fails with the reason instead of `[User]` running alone. A mix with no `[User]` method keeps its first `[Benchmark]` method's case, which
   fails with the reason, and a `[GlobalSetup]` or `[GlobalCleanup]` targeting a `[User]` method is refused, since
   BenchmarkDotNet would run it only in that method's case.
 - A worker takes up to 100 step names, so a name made from data fails visits instead of filling memory and the
