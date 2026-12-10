@@ -28,6 +28,31 @@ Latency percentiles and `Errors` cover the entire measured window, ramp-up inclu
 
 Warmup (`WarmupSeconds`, default `2`) always runs at full load with no ramp-up, and its results are discarded. Its job is to warm up the JIT and connection pools before measurement starts.
 
+## Load over time: shapes
+
+For load that changes during the run, such as a spike or a ramp down, give the profile a `Shape`: the name of a member of the class that returns a `LoadShape`, the way `[ParamsSource]` names its values.
+
+```csharp
+using LoadDotNet.Core.Running; // LoadShape
+
+[LoadTest(Shape = nameof(Spike), Workers = 600, MaxP99Milliseconds = 500)]
+public Task Checkout() => _client.PostAsync(_checkout, _cart);
+
+public static LoadShape Spike => LoadShape.Rate()
+    .RampTo(100, TimeSpan.FromSeconds(30))  // ramp up to 100 calls/s
+    .Hold(TimeSpan.FromSeconds(60))         // hold 100 calls/s
+    .RampTo(500, TimeSpan.FromSeconds(10))  // spike to 500 calls/s
+    .RampTo(0, TimeSpan.FromSeconds(30));   // ramp down
+```
+
+- `LoadShape.Rate()` is the open model: the level is calls per second, and `Workers` is the most calls in flight.
+- `LoadShape.Workers()` is the closed model: the level is how many workers call back to back. Worker `i` works while the level is above `i`: on a ramp up it starts as the level reaches `i`, on a ramp down it finishes its call and stops. The shape sets the workers, so leave out `Workers`.
+- Both start at `0`, or at the level you pass: `LoadShape.Workers(50).Hold(TimeSpan.FromMinutes(5))` is 50 workers from the start.
+- Each `RampTo` moves the level in a straight line to its target; `Hold` keeps it. The stages add up to the measured window, so `DurationSeconds`, `RampUpSeconds` and `TargetRps` do not apply.
+- The member can be a property, field or method, static or not. It is read before the run, and a shape that cannot run fails its case with the reason.
+
+Latency and `Errors` cover the whole window. `Ops/s` and `MinOpsPerSecond` count only the stages that hold a level above zero, since a ramp or a spike says nothing about the load the service can carry; a shape that never holds is measured over its whole window. The warmup holds the shape's first level above zero for `WarmupSeconds`.
+
 ## The queue and dropped arrivals
 
 In the open model, one dedicated pacer thread schedules every arrival. It sleeps using a high-resolution timer on Windows (a timed wait on other operating systems), spins through the last millisecond, and releases each call 100 µs before its due time. The worker that picks it up spins until the exact due time, which hides thread wake-up delay.

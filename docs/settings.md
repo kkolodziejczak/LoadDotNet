@@ -10,7 +10,9 @@ Every load profile is configured through `[LoadTest]` properties, or the same pr
 | `TargetRps` | `0` (closed model) | `0` to `10,000,000` | Open model arrival rate in calls per second. `0` keeps the closed model. |
 | `MaxQueue` | `0` (default queue) | `0` to `10,000,000`; only with `TargetRps > 0` | Open model limit on how many due calls may wait for a free worker before new arrivals are dropped. The queue gets a few more slots on top for calls released 100 µs early (1 at 10,000 calls per second), and a call that is already due can use them too. |
 
-When `MaxQueue` is `0`, the queue allows the larger of `Workers` and 10 ms worth of arrivals (plus room for arrivals released 100 µs early). Setting `MaxQueue` without `TargetRps > 0` fails validation up front.
+| `Shape` | none | the name of a public property, field or method of the class that returns a `LoadShape` | Load over time in stages: ramp, hold, spike, ramp down. Replaces `DurationSeconds`, `RampUpSeconds` and `TargetRps`. See [load models](load-models.md#load-over-time-shapes). |
+
+When `MaxQueue` is `0`, the queue allows the larger of `Workers` and 10 ms worth of arrivals (plus room for arrivals released 100 µs early). Setting `MaxQueue` without `TargetRps > 0` or a rate shape fails validation up front.
 
 Each worker keeps three counters per second of the window, 24 bytes, so `Workers` times the longer of `DurationSeconds` and `WarmupSeconds` may use at most 1 GiB: 1,000 workers can run for about 12 hours, 100,000 workers for about 7 minutes.
 
@@ -59,6 +61,7 @@ When you omit `Name`, LoadDotNet builds one from the model, `Workers`, and every
 - Closed model base: `Load-{workers}w` (for example, `Load-16w`)
 - Open model base: `Load-{rate}rps-{workers}w` (for example, `Load-2000rps-200w`)
 - A mix starts with `Mix-` instead of `Load-` (for example, `Mix-20rps-64w`)
+- With a `Shape`, its name instead of the model, workers and duration: `Load-Spike`, or `Load-Spike-600w` when `Workers` is set too
 - Non-default timing suffixes: `-{DurationSeconds}s`, `-{WarmupSeconds}s-warmup`, `-{DrainTimeoutSeconds}s-drain`, `-{RampUpSeconds}s-ramp`
 
 Examples of generated names: `Load-2w-1s-0.2s-warmup`, `Load-4w-1s-0s-warmup-0.5s-ramp`, `Load-1000rps-4w-1s-0s-warmup`.

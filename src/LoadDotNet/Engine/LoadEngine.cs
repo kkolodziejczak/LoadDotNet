@@ -105,7 +105,8 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     {
         var runnable = parameters.WorkloadActionNoUnroll.Target!;
         var problems = IterationHooks.AreUsedBy(parameters) ? [IterationHooks.Problem]
-            : WorkerSetupMethod.Problems(runnable.GetType()).Concat(MixUsers.Problems(runnable.GetType(), settings.IsMix));
+            : WorkerSetupMethod.Problems(runnable.GetType()).Concat(MixUsers.Problems(runnable.GetType(), settings.IsMix))
+                .Concat(ShapeSource.Problems(runnable.GetType(), runnable, settings));
         return problems.Select(problem => $"this benchmark {problem}").FirstOrDefault();
     }
 
@@ -121,8 +122,9 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
             return NoResults;
         }
         var runnable = parameters.WorkloadActionNoUnroll.Target!;
-        _workers = new WorkerStates(settings.Workers);
-        var load = new LoadCase(Phases(runnable, settings, _workers), WorkerSetupMethod.Bind(runnable), _workers, settings);
+        var plan = settings.Plan(ShapeSource.Of(runnable, settings));
+        _workers = new WorkerStates(plan.Workers);
+        var load = new LoadCase(Phases(runnable, settings, _workers), WorkerSetupMethod.Bind(runnable), _workers, settings, plan);
         Host.WriteLine($"// LoadDotNet: {settings.Describe()}");
         try
         {
@@ -155,7 +157,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
 
     /// <summary>Same load, discarded: tiers up the JIT and fills connection pools. False when a setup failed or a call hung.</summary>
     private bool Warmup(LoadCase load) =>
-        load.Settings.WarmupProfile() is not { } warmup
+        load.Plan.Warmup is not { } warmup
         || (Run(load, warmup, null) is { } result && !Abandoned(result, "warmup", load.Settings));
 
     /// <summary>
@@ -180,7 +182,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     private RunResults MeasuredPhase(LoadCase load)
     {
         var window = new MeasuredWindow(Host);
-        if (Run(load, load.Settings.MeasuredProfile(), window) is not { } result) return NoResults;
+        if (Run(load, load.Plan.Measured, window) is not { } result) return NoResults;
 
         // Logged before the checks and handed to the host after them, so a failed case still shows why its calls failed,
         // and a report that cannot be written still leaves the verdict in the log.
@@ -286,5 +288,5 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     }
 
     /// <summary>What one case runs: its phases, its worker setup if it has one, its workers' states, and its settings.</summary>
-    private sealed record LoadCase(Func<LoadProfile, ILoadPhaseObserver?, LoadPhase> Phase, Workload? Setup, WorkerStates Workers, LoadTestSettings Settings);
+    private sealed record LoadCase(Func<LoadProfile, ILoadPhaseObserver?, LoadPhase> Phase, Workload? Setup, WorkerStates Workers, LoadTestSettings Settings, LoadPlan Plan);
 }

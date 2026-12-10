@@ -1,49 +1,63 @@
 namespace LoadDotNet.Core.Running;
 
 /// <summary>
-/// How a phase loads the code under test. Closed model, the default: <see cref="Workers"/> callers, each calling back
-/// to back for <see cref="Duration"/>. Open model, with a <see cref="Rate"/>: calls arrive at that rate whether or not
-/// earlier ones finished, and <see cref="Workers"/> is how many may run at once.
+/// How a phase loads the code under test: its <see cref="Shape"/> over time, and how many workers make the calls.
+/// Closed model, a <see cref="LoadShape.Workers"/> shape: as many workers as the shape's level call back to back.
+/// Open model, a <see cref="LoadShape.Rate"/> shape: calls arrive at the shape's rate whether or not earlier ones
+/// finished, and <see cref="Workers"/> is how many may run at once.
 /// </summary>
 public sealed record LoadProfile
 {
     private readonly TimeSpan _drainTimeout = TimeSpan.FromSeconds(10);
-    private readonly TimeSpan _rampUp;
+    private readonly int _maxQueue;
 
-    /// <summary>Creates a closed-model profile; set <see cref="Rate"/> for the open model.</summary>
+    /// <summary>A closed-model profile: <paramref name="workers"/> callers, each calling back to back for <paramref name="duration"/>.</summary>
     /// <param name="workers">Concurrent callers; at least 1.</param>
     /// <param name="duration">Measured window; longer than zero.</param>
     public LoadProfile(int workers, TimeSpan duration)
+        : this(workers, LoadShape.Workers(workers).Hold(duration))
     {
+    }
+
+    /// <summary>A profile that follows a shape.</summary>
+    /// <param name="workers">
+    /// Concurrent callers; at least 1. Closed model: at least the shape's peak, since a worker makes the calls of one
+    /// level. Open model: the most calls in flight at once.
+    /// </param>
+    /// <param name="shape">The load over time; at least one stage.</param>
+    public LoadProfile(int workers, LoadShape shape)
+    {
+        ArgumentNullException.ThrowIfNull(shape);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(workers);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(duration, TimeSpan.Zero);
+        if (shape.Stages.Count == 0) throw new ArgumentException("A shape needs at least one stage.", nameof(shape));
+        if (!shape.IsOpen && workers < shape.Peak)
+            throw new ArgumentOutOfRangeException(nameof(workers), workers, "A closed-model profile needs a worker for each worker of the shape's peak.");
         Workers = workers;
-        Duration = duration;
+        Shape = shape;
     }
 
     /// <summary>Concurrent callers: in the open model, the most calls in flight at once.</summary>
     public int Workers { get; }
 
-    /// <summary>Open model: the target rate calls arrive at. Null, the default, for the closed model.</summary>
-    public ArrivalRate? Rate { get; init; }
+    /// <summary>The load over time.</summary>
+    public LoadShape Shape { get; }
 
-    /// <summary>Measured window. No call starts after it ends.</summary>
-    public TimeSpan Duration { get; }
+    /// <summary>Measured window: the shape's duration. No call starts after it ends.</summary>
+    public TimeSpan Duration => Shape.Duration;
 
     /// <summary>
-    /// The start of the window over which the load builds up. Closed model: the workers start evenly spaced, worker i
-    /// of n at i/n of it. Open model: the rate rises linearly from 0 to <see cref="Rate"/>. Calls in it count for
-    /// latency and errors but not for throughput, which is measured after it. Default zero; not negative, and shorter
-    /// than <see cref="Duration"/>.
+    /// Open model: how many due calls may wait for a free worker; the next one is dropped and counted. 0, the default,
+    /// allows the larger of the worker count and 10 ms of arrivals at the shape's peak, which absorbs a short pause
+    /// without drops. Not negative; only for a rate shape.
     /// </summary>
-    public TimeSpan RampUp
+    public int MaxQueue
     {
-        get => _rampUp;
+        get => _maxQueue;
         init
         {
-            ArgumentOutOfRangeException.ThrowIfLessThan(value, TimeSpan.Zero);
-            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(value, Duration);
-            _rampUp = value;
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            if (value > 0 && !Shape.IsOpen) throw new ArgumentException("MaxQueue is for the open model, a rate shape.", nameof(value));
+            _maxQueue = value;
         }
     }
 

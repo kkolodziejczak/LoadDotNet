@@ -1,7 +1,7 @@
 namespace LoadDotNet.Core.Running.Arrivals;
 
 /// <summary>
-/// Open model: a pacer thread offers calls at the target rate whether or not earlier ones finished; any free worker
+/// Open model: a pacer thread offers calls at the shape's rate whether or not earlier ones finished; any free worker
 /// takes the next one. Each call is released <see cref="Lead"/> early and the worker spins to its due time, which
 /// hides the time a parked thread takes to wake. Latency counts from the due time, so time spent queued counts too.
 /// When every worker is busy and the queue is full, the arrival is dropped and counted.
@@ -19,15 +19,16 @@ internal sealed class PacedArrivals : ArrivalModel
     // Written by the pacer thread alone; read once its task has ended.
     private long _offered;
 
-    public PacedArrivals(LoadProfile profile, ArrivalRate rate, TimeProvider time)
+    public PacedArrivals(LoadProfile profile, TimeProvider time)
     {
         _time = time;
-        _schedule = new ArrivalSchedule(rate.PerSecond, profile.RampUp.TotalSeconds);
+        _schedule = new ArrivalSchedule(new LoadCurve(profile.Shape));
+        var peak = profile.Shape.Peak;
         _windowSeconds = profile.Duration.TotalSeconds;
         _lead = Clock.Ticks(Lead, time);
         // Early-released arrivals sit in the queue for up to the lead: room for them on top, so the lead drops nothing.
-        var queued = rate.MaxQueue > 0 ? rate.MaxQueue : Math.Max(profile.Workers, ArrivalsIn(QueueFor, rate));
-        _queue = new ArrivalQueue((int)Math.Min((long)queued + ArrivalsIn(Lead, rate), int.MaxValue));
+        var queued = profile.MaxQueue > 0 ? profile.MaxQueue : Math.Max(profile.Workers, ArrivalsIn(QueueFor, peak));
+        _queue = new ArrivalQueue((int)Math.Min((long)queued + ArrivalsIn(Lead, peak), int.MaxValue));
     }
 
     public override int Pacers => 1;
@@ -40,7 +41,7 @@ internal sealed class PacedArrivals : ArrivalModel
         // Stryker disable once String : the thread name is for profilers; no behaviour depends on it.
         DedicatedThread.Start("LoadDotNet pacer", ThreadPriority.AboveNormal, () => Pace(gate, over, cancellationToken));
 
-    private static int ArrivalsIn(TimeSpan span, ArrivalRate rate) => (int)Math.Ceiling(span.TotalSeconds * rate.PerSecond);
+    private static int ArrivalsIn(TimeSpan span, double perSecond) => (int)Math.Ceiling(span.TotalSeconds * perSecond);
 
     /// <summary>
     /// Offers every arrival due inside the window, then waits for the window's end, so a sparse schedule still spans

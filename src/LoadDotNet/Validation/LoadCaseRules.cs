@@ -26,6 +26,7 @@ internal static class LoadCaseRules
             IterationHooks.Problem),
         (benchmarkCase, _) => WorkerSetupMethod.Problems(benchmarkCase.Descriptor.Type),
         (benchmarkCase, settings) => MixUsers.Problems(benchmarkCase.Descriptor.Type, settings.IsMix),
+        (benchmarkCase, settings) => ShapeSource.Problems(benchmarkCase.Descriptor.Type, instance: null, settings),
         (_, settings) => settings.Problems().Select(problem => $"has a [{(settings.IsMix ? "LoadMix" : "LoadTest")}] setting out of range: {problem}"),
     ];
 

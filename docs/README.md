@@ -1,6 +1,6 @@
 # LoadDotNet documentation
 
-- [Load models](load-models.md) covers closed vs open load, what `Workers` means in each, ramp-up, queueing, and due-time latency.
+- [Load models](load-models.md) covers closed vs open load, what `Workers` means in each, ramp-up, load over time with shapes, queueing, and due-time latency.
 - [Settings reference](settings.md) documents every `[LoadTest]` property, its default and allowed range, default job names, and attribute placement.
 - [Mixes](mixes.md) runs several kinds of users at once with `[LoadMix]` and `[User]`, times each request of a visit with `Load.Step`, and waits between them with `Load.Pause`.
 - [Workers](workers.md) shows how each worker keeps its own login or client (`WorkerLocal<T>` and `[WorkerSetup]`), and how a call reports an error answer with `Load.Fail`.

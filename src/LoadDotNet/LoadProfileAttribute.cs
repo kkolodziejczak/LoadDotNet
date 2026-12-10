@@ -1,6 +1,7 @@
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Jobs;
 using LoadDotNet.Configuration;
+using LoadDotNet.Core.Running;
 using LoadDotNet.Engine;
 using LoadDotNet.Mixes;
 using LoadDotNet.Reporting;
@@ -19,9 +20,29 @@ public abstract class LoadProfileAttribute : Attribute, IConfigSource
     }
 
     /// <summary>
-    /// Concurrent callers. With <see cref="TargetRps"/>, the most calls in flight at once: give it room, since a call
-    /// that finds every worker busy waits in the queue, and one that finds the queue full is dropped. 0, the default,
-    /// means one per logical processor. At most 100,000.
+    /// The name of a public property, field or method of the class, static or not and without parameters, that gives
+    /// the load over time as a <see cref="LoadShape"/>, as <c>[ParamsSource]</c> names its values:
+    /// <c>Shape = nameof(Spike)</c>. A worker shape sets the workers itself; with a rate shape, <see cref="Workers"/> is
+    /// the most calls in flight at once. It takes the place of <see cref="DurationSeconds"/>, <see cref="RampUpSeconds"/>
+    /// and <see cref="TargetRps"/>. Ops/s and <see cref="MinOpsPerSecond"/> count only the stages that hold a level, and
+    /// the warmup holds the shape's first level above zero. Null, the default, for the load those settings make.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// [LoadTest(Shape = nameof(Spike), Workers = 600, MaxP99Milliseconds = 500)]
+    /// public Task Checkout() =&gt; client.PostAsync("/checkout", cart);
+    ///
+    /// public static LoadShape Spike =&gt; LoadShape.Rate()
+    ///     .RampTo(100, TimeSpan.FromSeconds(30)).Hold(TimeSpan.FromSeconds(60))
+    ///     .RampTo(500, TimeSpan.FromSeconds(10)).RampTo(0, TimeSpan.FromSeconds(30));
+    /// </code>
+    /// </example>
+    public string? Shape { get; set; }
+
+    /// <summary>
+    /// Concurrent callers. With <see cref="TargetRps"/> or a rate <see cref="Shape"/>, the most calls in flight at once:
+    /// give it room, since a call that finds every worker busy waits in the queue, and one that finds the queue full is
+    /// dropped. 0, the default, means one per logical processor; with a worker shape, the shape's workers. At most 100,000.
     /// </summary>
     public int Workers { get; set; }
 
@@ -79,8 +100,8 @@ public abstract class LoadProfileAttribute : Attribute, IConfigSource
     public double MaxLatencyMilliseconds { get; set; }
 
     /// <summary>
-    /// Fails the case when fewer operations per second than this ran across all workers after the ramp-up, failed
-    /// calls included. 0, the default, sets no limit.
+    /// Fails the case when fewer operations per second than this ran across all workers after the ramp-up, or over the
+    /// stages of a <see cref="Shape"/> that hold a level, failed calls included. 0, the default, sets no limit.
     /// </summary>
     public double MinOpsPerSecond { get; set; }
 
@@ -134,7 +155,9 @@ public abstract class LoadProfileAttribute : Attribute, IConfigSource
     private LoadTestSettings Settings() => new()
     {
         IsMix = IsMix,
-        Workers = Workers == 0 ? Environment.ProcessorCount : Workers,
+        Shape = Shape,
+        // With a shape, 0 stays 0: a worker shape sets the workers, and a rate shape resolves it as it runs.
+        Workers = Workers == 0 && Shape is null ? Environment.ProcessorCount : Workers,
         TargetRps = TargetRps,
         MaxQueue = MaxQueue,
         DurationSeconds = DurationSeconds,

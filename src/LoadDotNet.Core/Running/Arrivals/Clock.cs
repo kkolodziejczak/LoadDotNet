@@ -11,6 +11,8 @@ internal static class Clock
     /// </summary>
     public static long Ticks(double seconds, TimeProvider time) => (long)Math.Round(seconds * time.TimestampFrequency);
 
+    public static double Seconds(long ticks, TimeProvider time) => (double)ticks / time.TimestampFrequency;
+
     /// <summary>
     /// Waits on the clock's own timer until <paramref name="timestamp"/>; completes at once when it has passed.
     /// Cancellation ends the wait early without an exception: the caller sees the token and stops.
