@@ -11,7 +11,7 @@ internal sealed class WorkerRecorder
     private readonly long[] _operations;
     private readonly long[] _successes;
     private readonly long[] _successLatency;
-    private readonly List<StepTally> _steps = [];
+    private readonly OrderedDictionary<(int User, string? Step), StepTally> _steps = [];
 
     /// <param name="seconds">Seconds of the window, rounded up: every call starts inside one of them.</param>
     /// <param name="ticksPerSecond">Frequency of the clock the start times come from.</param>
@@ -54,7 +54,7 @@ internal sealed class WorkerRecorder
     }
 
     /// <summary>The steps and visits recorded, in the order each was first seen.</summary>
-    public IReadOnlyList<StepTally> Steps => _steps;
+    public IEnumerable<StepTally> Steps => _steps.Values;
 
     /// <summary>Records a visit of a mix as one of its user type.</summary>
     /// <param name="user">Which user type made it.</param>
@@ -69,13 +69,12 @@ internal sealed class WorkerRecorder
         foreach (var step in steps) Tally(user, step.Name).Add(step.LatencyNanoseconds);
     }
 
-    /// <summary>The tally of a step, made when first seen; a worker sees a handful of steps, so a search in order is enough.</summary>
+    /// <summary>The tally of a step, made when first seen.</summary>
     private StepTally Tally(int user, string? step)
     {
-        foreach (var tally in _steps)
-            if (tally.User == user && tally.Step == step) return tally;
+        if (_steps.TryGetValue((user, step), out var tally)) return tally;
         var first = new StepTally(user, step);
-        _steps.Add(first);
+        _steps.Add((user, step), first);
         return first;
     }
 

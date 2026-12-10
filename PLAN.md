@@ -90,7 +90,13 @@ How G2.1 settled what the spike left open (branch `spike/g2-several-methods`, no
 - `[User]` derives from `[Benchmark]`, so BenchmarkDotNet finds a class without a `[Benchmark]` method. A filter from
   `[LoadMix]` keeps the first `[User]` method's case under each mix job, drops `[User]` methods under other jobs, and
   drops other `[Benchmark]` methods under mix jobs. The engine binds every `[User]` method of the generated runnable,
-  which inherits the user's class.
+  which inherits the user's class. A mix with no `[User]` method keeps its first `[Benchmark]` method's case, which
+  fails with the reason, and a `[GlobalSetup]` or `[GlobalCleanup]` targeting a `[User]` method is refused, since
+  BenchmarkDotNet would run it only in that method's case.
+- A worker takes up to 100 step names, so a name made from data fails visits instead of filling memory and the
+  tables; error reasons are bounded the same way (64 kept). A step that throws fails its visit even if the visit
+  catches it, and a step fails when `Load.Fail` is called during it even after an earlier one, so the steps table and
+  the visits agree.
 - The row is named `Mix` (the `[User]` attribute's description): BenchmarkDotNet names a case only from its method's
   attribute, so the class's name cannot be used. `--filter` matches the class, not a user method.
 - The steps table is printed after the summary by LoadDotNet's diagnoser and written by its exporter, which a summary

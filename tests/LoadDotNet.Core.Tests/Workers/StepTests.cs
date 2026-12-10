@@ -9,6 +9,7 @@ namespace LoadDotNet.Core.Tests.Workers;
 /// <summary>Steps inside a call, each timed on its own, and pauses between them, timed as none.</summary>
 public class StepTests
 {
+    private const int MaxStepNames = 100;
     private static readonly TimeSpan HundredMicroseconds = TimeSpan.FromTicks(1_000);
     private readonly ManualTime _time = new();
 
@@ -95,6 +96,66 @@ public class StepTests
 
         Assert.Equal([0, result.Operations, 0], result.Steps.Select(row => row.Errors));
         Assert.Equal(result.Operations, result.Errors);
+    }
+
+    [Fact]
+    public void A_call_that_failed_before_a_step_fails_only_the_steps_it_fails_during()
+    {
+        var result = Run(new Workload.Async(async () =>
+        {
+            WorkerState.Current!.Fail("HTTP 404");
+            await Step("page", HundredMicroseconds);
+            await WorkerState.Step("checkout", () =>
+            {
+                WorkerState.Current!.Fail("HTTP 503");
+                return Task.CompletedTask;
+            });
+        }));
+
+        Assert.Equal([0, result.Operations], result.Steps.Select(row => row.Errors));
+        Assert.Equal([new ErrorCount("HTTP 404", result.Operations)], result.ErrorReasons);
+    }
+
+    [Fact]
+    public void A_step_that_throws_fails_its_call_even_when_the_call_catches_it()
+    {
+        var result = Run(new Workload.Async(async () =>
+        {
+            try
+            {
+                await WorkerState.Step("search", () => throw new InvalidOperationException("no index"));
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            await Step("page", HundredMicroseconds);
+        }));
+
+        Assert.Equal([result.Operations, 0], result.Steps.Select(row => row.Errors));
+        Assert.Equal([new ErrorCount("InvalidOperationException: no index", result.Operations)], result.ErrorReasons);
+    }
+
+    [Fact]
+    public void A_worker_names_a_bounded_number_of_steps_and_a_step_past_them_fails_its_call_even_when_caught()
+    {
+        var named = 0;
+
+        var result = Run(new Workload.Async(async () =>
+        {
+            _time.Advance(HundredMicroseconds); // calls past the names take no time in their steps
+            try
+            {
+                for (var i = 0; i < 3; i++) await Step($"GET /orders/{named++}", HundredMicroseconds);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }));
+
+        Assert.Equal(MaxStepNames, result.Steps.Count);
+        var tooMany = Assert.Single(result.ErrorReasons);
+        Assert.StartsWith($"InvalidOperationException: A worker names at most {MaxStepNames} steps", tooMany.Reason, StringComparison.Ordinal);
+        Assert.Equal(result.Operations - (MaxStepNames / 3), tooMany.Count);
     }
 
     [Fact]

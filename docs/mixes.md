@@ -44,7 +44,8 @@ public class ShopVisitors
 - A `[User]` method is public, takes no parameters and returns `Task` or `ValueTask` (or their generic forms), so its
   steps can be awaited. `Share` is from 1, the default, to 1,000,000.
 - `[WorkerSetup]`, `WorkerLocal<T>`, `[GlobalSetup]` and `[Params]` work as in any load test. A worker is not tied
-  to one user type: it makes whichever visit comes next.
+  to one user type: it makes whichever visit comes next. For the same reason, `[GlobalSetup]` and `[GlobalCleanup]`
+  serve the whole mix: one with a `Target` that names a `[User]` method is refused.
 - Give the open model enough workers for the visits in flight, pauses included: 20 visits a second that take about
   half a second keep about 10 workers busy.
 
@@ -59,8 +60,11 @@ if (!response.IsSuccessStatusCode) Load.Fail($"HTTP {(int)response.StatusCode}")
 
 - It returns what the step returned, and throws what it threw.
 - A step fails when it throws, or when the visit calls `Load.Fail` while the step runs. A failed step is counted, not
-  timed, and its visit fails with it. Steps before and after it count as they ended.
-- Steps with the same name count together, in one visit or across user types of the same name.
+  timed, and its visit fails with it, even when the visit catches what it threw. Steps before and after it count as
+  they ended.
+- Steps with the same name count together, in one visit or across user types of the same name. Name a step by what it
+  does, such as `GET /orders/{id}`, not by its data: a worker takes up to 100 names, and a step with one more fails its
+  visit without running.
 - Steps work in any load test, not only a mix: a `[LoadTest]` method that takes steps gets a steps table too.
 - Outside a load test's worker, as in a micro-benchmark job, a step just runs.
 

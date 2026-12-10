@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using BenchmarkDotNet.Attributes;
 using LoadDotNet.Core.Workloads;
 
 namespace LoadDotNet.Mixes;
@@ -9,10 +10,7 @@ internal static class MixUsers
 {
     private const BindingFlags PublicMethods = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
 
-    /// <summary>
-    /// The [User] methods, in the order they are declared; BenchmarkDotNet sees only public ones. The first one's case
-    /// is the mix's case.
-    /// </summary>
+    /// <summary>The [User] methods, in the order they are declared; BenchmarkDotNet refuses ones that are not public.</summary>
     public static (MethodInfo Method, int Share)[] Of(Type type) =>
     [
         .. type.GetMethods(PublicMethods)
@@ -21,6 +19,14 @@ internal static class MixUsers
             .OrderBy(user => user.Method.MetadataToken)
             .Select(user => (user.Method, user.User!.Share)),
     ];
+
+    /// <summary>
+    /// The method whose case runs the mix: the first [User] method. A class with none runs its first [Benchmark] method's
+    /// case, which fails with the reason, so a mix with nothing to run is never dropped without a word.
+    /// </summary>
+    public static MethodInfo? CaseMethod(Type type) =>
+        Of(type) is [var first, ..] ? first.Method
+        : type.GetMethods(PublicMethods).Where(method => method.IsDefined(typeof(BenchmarkAttribute))).MinBy(method => method.MetadataToken);
 
     /// <summary>Whether a method is one of a mix's user types.</summary>
     public static bool IsUser(MethodInfo method) => method.IsDefined(typeof(UserAttribute));
@@ -41,10 +47,21 @@ internal static class MixUsers
     private static IEnumerable<string> Problems(Type type)
     {
         var users = Of(type);
-        if (users.Length == 0) return ["has [LoadMix] but no public [User] method to run."];
+        if (users.Length == 0) return ["has [LoadMix] but no [User] method to run."];
         if (users.Length > Mix.MaxUserTypes) return [string.Create(CultureInfo.InvariantCulture, $"has {users.Length:N0} [User] methods; a mix has at most {Mix.MaxUserTypes:N0}.")];
-        return users.SelectMany(user => Problems(user.Method, user.Share));
+        return users.SelectMany(user => Problems(user.Method, user.Share)).Concat(TargetedHooks(type, users));
     }
+
+    /// <summary>
+    /// BenchmarkDotNet runs a hook with a Target only in its target's case, and a mix is one case for all its user types,
+    /// so a hook for one of them would run for all of them, or for none.
+    /// </summary>
+    private static IEnumerable<string> TargetedHooks(Type type, (MethodInfo Method, int Share)[] users) =>
+        from method in type.GetMethods(PublicMethods | BindingFlags.NonPublic)
+        from hook in method.GetCustomAttributes<TargetedAttribute>()
+        from target in hook.Targets ?? []
+        where users.Any(user => user.Method.Name == target)
+        select $"has a [{hook.GetType().Name[..^"Attribute".Length]}] method, {method.Name}, that targets the [User] method {target}; a mix sets up and cleans up for all its user types at once, so leave out Target.";
 
     private static IEnumerable<string> Problems(MethodInfo method, int share)
     {

@@ -20,11 +20,21 @@ public sealed class WorkerState
     /// <summary>The place of the last key first kept, counted across every worker.</summary>
     private static long _lastPlace;
 
+    /// <summary>
+    /// The most step names a worker takes: a step named from data, such as an id, would make a new step, and a new row
+    /// in every result, each time.
+    /// </summary>
+    internal const int MaxStepNames = 100;
+
     private readonly Lock _adding = new();
     private readonly Lock _stepping = new();
     private readonly Random _random;
+    private readonly HashSet<string> _stepNames = new(StringComparer.Ordinal);
     private Entry[] _values = [];
     private string? _failure;
+
+    /// <summary>How many times calls failed: a step fails when this changes while it runs, even after its call failed.</summary>
+    private int _failings;
     private List<StepRecord>? _steps;
     private TimeProvider? _time;
 
@@ -51,6 +61,12 @@ public sealed class WorkerState
     public void Fail(string reason)
     {
         ThrowIfNoText(reason);
+        MarkFailed(reason);
+    }
+
+    private void MarkFailed(string reason)
+    {
+        Interlocked.Increment(ref _failings);
         Interlocked.CompareExchange(ref _failure, reason, null);
     }
 
@@ -122,10 +138,15 @@ public sealed class WorkerState
     /// Runs one step of the call the current worker is making, and times it on its own: the results show each step apart
     /// from the call, and the time between steps, such as a <see cref="Pause"/>, counts for none of them. A step fails,
     /// and is counted, not timed, when it throws or when the call fails through <see cref="Fail"/> while it runs; the
-    /// call fails with it. Outside a load phase, as in a setup or a micro-benchmark, the step just runs.
+    /// call fails with it, even when it catches what the step threw. Outside a load phase, as in a setup or a
+    /// micro-benchmark, the step just runs.
     /// </summary>
     /// <typeparam name="T">What the step returns.</typeparam>
-    /// <param name="name">How the results name the step; some text. Steps with the same name are counted together.</param>
+    /// <param name="name">
+    /// How the results name the step; some text. Steps with the same name are counted together. A worker takes up to
+    /// 100 names; a step with one more fails its call and throws without running: name a step by what it does, such as
+    /// "GET /orders/{id}", not by its data.
+    /// </param>
     /// <param name="step">The step.</param>
     /// <returns>What the step returned; what it threw is thrown again.</returns>
     public static async Task<T> Step<T>(string name, Func<Task<T>> step)
@@ -150,19 +171,21 @@ public sealed class WorkerState
             await step().ConfigureAwait(false);
             return;
         }
-        var failedBefore = Volatile.Read(ref worker._failure) is not null;
+        worker.TakeName(name);
+        var failings = Volatile.Read(ref worker._failings);
         var started = time.GetTimestamp();
         try
         {
             await step().ConfigureAwait(false);
         }
-        catch
+        catch (Exception exception)
         {
+            worker.MarkFailed(ErrorTally.ReasonOf(exception));
             worker.Log(name, null);
             throw;
         }
         var nanoseconds = (long)((time.GetTimestamp() - started) * (1e9 / time.TimestampFrequency));
-        worker.Log(name, failedBefore || Volatile.Read(ref worker._failure) is null ? nanoseconds : null);
+        worker.Log(name, Volatile.Read(ref worker._failings) == failings ? nanoseconds : null);
     }
     // Stryker restore Boolean
 
@@ -188,6 +211,19 @@ public sealed class WorkerState
     internal int Pick(int below)
     {
         lock (_stepping) return _random.Next(below);
+    }
+
+    /// <summary>Takes a step's name, unless the worker took <see cref="MaxStepNames"/> others: then fails the call and throws.</summary>
+    private void TakeName(string name)
+    {
+        lock (_stepping)
+        {
+            if (_stepNames.Contains(name) || (_stepNames.Count < MaxStepNames && _stepNames.Add(name))) return;
+        }
+        var tooMany = new InvalidOperationException(
+            $"A worker names at most {MaxStepNames} steps; name a step by what it does, such as \"GET /orders/{{id}}\", not by its data.");
+        MarkFailed(ErrorTally.ReasonOf(tooMany));
+        throw tooMany;
     }
 
     private void Log(string name, long? latencyNanoseconds)

@@ -78,6 +78,24 @@ public class MixTests(BenchmarkRun run)
         Assert.Contains("has a [User] method, VisitsWithoutAwaiting, that returns Void; a visit returns Task or ValueTask", run.Log, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_mix_without_a_user_type_is_rejected_and_fails()
+    {
+        var report = run.Mix("HasNoUser");
+
+        Assert.False(report.Success);
+        Assert.Contains("has [LoadMix] but no [User] method to run.", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_setup_for_one_user_type_of_a_mix_is_rejected_and_the_mix_fails()
+    {
+        var report = run.Mix("TargetsAUserWithASetup");
+
+        Assert.False(report.Success);
+        Assert.Contains("has a [GlobalSetup] method, SetUpBuyers, that targets the [User] method Buys;", run.Log, StringComparison.Ordinal);
+    }
+
     /// <summary>The steps file's rows of one case, each split into its fields.</summary>
     private string[][] Steps(string caseName)
     {

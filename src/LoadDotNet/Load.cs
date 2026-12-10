@@ -42,11 +42,15 @@ public static class Load
     /// Runs one step of the call, such as one request of a visit, and times it on its own: the steps table after the
     /// summary shows each step apart from the call, and the time between steps, such as a <see cref="Pause"/>, counts
     /// for none of them. A step fails, and is counted, not timed, when it throws or when the call fails through
-    /// <see cref="Fail"/> while it runs; the call fails with it. Steps with the same name are counted together. Outside a
-    /// load test's worker, as in a micro-benchmark job, the step just runs.
+    /// <see cref="Fail"/> while it runs; the call fails with it, even when it catches what the step threw. Steps with the
+    /// same name are counted together. Outside a load test's worker, as in a micro-benchmark job, the step just runs.
     /// </summary>
     /// <typeparam name="T">What the step returns.</typeparam>
-    /// <param name="name">How the steps table names the step, such as "checkout"; some text.</param>
+    /// <param name="name">
+    /// How the steps table names the step, such as "checkout"; some text. A worker takes up to 100 names; a step with one
+    /// more fails its call and throws without running: name a step by what it does, such as "GET /orders/{id}", not by
+    /// its data.
+    /// </param>
     /// <param name="step">The step.</param>
     /// <returns>What the step returned; what it threw is thrown again.</returns>
     /// <example>
@@ -56,6 +60,7 @@ public static class Load
     /// </code>
     /// </example>
     /// <exception cref="ArgumentException">The name has no text: it is empty, white space or control characters.</exception>
+    /// <exception cref="InvalidOperationException">The worker took 100 other names.</exception>
     public static Task<T> Step<T>(string name, Func<Task<T>> step) => WorkerState.Step(name, step);
 
     /// <inheritdoc cref="Step{T}(string, Func{Task{T}})"/>
