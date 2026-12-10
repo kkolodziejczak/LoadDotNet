@@ -133,6 +133,7 @@ public sealed class WorkerState
         ArgumentNullException.ThrowIfNull(step);
         T result = default!;
         // A block body: an expression lambda's value would make it a Func<Task<T>>, and this would call itself.
+        // Stryker disable once Boolean : steps run on the thread pool, which has no context to return to.
         await Step(name, async () => { result = await step().ConfigureAwait(false); }).ConfigureAwait(false);
         return result;
     }
