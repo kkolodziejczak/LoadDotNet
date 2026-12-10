@@ -12,7 +12,7 @@ namespace LoadDotNet.Mixes;
 /// </summary>
 internal sealed class MixFilter : IFilter
 {
-    /// <summary>The name of the mix profile that [User] brings, whose case fails a class that has no [LoadMix].</summary>
+    /// <summary>The name of the mix profile that [User] brings, whose case fails a class that has no [LoadMix]; told apart by its engine, not its name.</summary>
     public const string NotInAMix = "NotInAMix";
 
     private MixFilter()
@@ -25,7 +25,7 @@ internal sealed class MixFilter : IFilter
     {
         var method = benchmarkCase.Descriptor.WorkloadMethod;
         if (LoadEngineFactory.SettingsOf(benchmarkCase.Job) is not { IsMix: true }) return !MixUsers.IsUser(method);
-        if (benchmarkCase.Job.Id == NotInAMix && MixUsers.IsMix(benchmarkCase.Descriptor.Type)) return false;
+        if (ReferenceEquals(benchmarkCase.Job.Infrastructure.EngineFactory, UserAttribute.NotInAMixEngine) && MixUsers.IsMix(benchmarkCase.Descriptor.Type)) return false;
         return MixUsers.CaseMethod(benchmarkCase.Descriptor.Type)?.HasSameMetadataDefinitionAs(method) == true;
     }
 }

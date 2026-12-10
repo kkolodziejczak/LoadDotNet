@@ -182,6 +182,23 @@ public class StepTests
     }
 
     [Fact]
+    public void A_step_started_after_another_in_the_same_call_does_not_run_inside_it()
+    {
+        var result = Run(new Workload.Async(async () =>
+        {
+            var first = Step("page", HundredMicroseconds, yields: true);
+            var second = WorkerState.Step("cart", async () =>
+            {
+                await Task.Yield();
+                WorkerState.Current!.Fail("HTTP 503");
+            });
+            await Task.WhenAll(first, second);
+        }));
+
+        Assert.Equal([("page", 0), ("cart", result.Operations)], result.Steps.Select(row => (row.Step, row.Errors)));
+    }
+
+    [Fact]
     public void A_step_inside_a_step_that_fails_fails_the_step_around_it_too()
     {
         var result = Run(new Workload.Async(async () => await WorkerState.Step("checkout", async () =>

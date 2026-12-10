@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Engines;
 using LoadDotNet.Mixes;
 
 namespace LoadDotNet;
@@ -24,6 +25,9 @@ public sealed class UserAttribute : BenchmarkAttribute, IConfigSource
     /// runs a visit.
     /// </summary>
     private static readonly IConfig Rules = new LoadMixAttribute { Name = MixFilter.NotInAMix, Workers = 1 }.Config;
+
+    /// <summary>The engine factory of that profile, by which the mix filter tells it from a user's profile of the same name.</summary>
+    internal static IEngineFactory NotInAMixEngine { get; } = Rules.GetJobs().Single().Infrastructure.EngineFactory;
 
     /// <summary>Marks a method as a user type of its class's mix.</summary>
     /// <param name="sourceCodeLineNumber">Filled in by the compiler, for BenchmarkDotNet's links to the source.</param>

@@ -8,7 +8,8 @@ namespace LoadDotNet.Mixes;
 /// <summary>The [User] methods of a [LoadMix] class, and why they cannot run as a mix.</summary>
 internal static class MixUsers
 {
-    private const BindingFlags PublicMethods = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+    // FlattenHierarchy: the engine reads BenchmarkDotNet's generated subclass, which inherits the class's static methods too.
+    private const BindingFlags PublicMethods = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
 
     /// <summary>The [User] methods, in the order they are declared; BenchmarkDotNet refuses ones that are not public.</summary>
     public static (MethodInfo Method, int Share)[] Of(Type type) =>

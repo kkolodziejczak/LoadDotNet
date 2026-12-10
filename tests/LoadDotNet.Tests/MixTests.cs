@@ -78,6 +78,24 @@ public class MixTests(BenchmarkRun run)
         Assert.DoesNotContain(run.Summary.BenchmarksCases, benchmarkCase => benchmarkCase.Job.ResolvedId == "NotInAMix" && benchmarkCase.Descriptor.Type.Name == "VisitsAShop");
 
     [Fact]
+    public void A_mix_profile_named_like_the_one_user_methods_bring_still_runs()
+    {
+        var report = Assert.Single(run.Summary.Reports, report => report.BenchmarkCase.Descriptor.Type.Name == nameof(NamesItsMixNotInAMix));
+
+        Assert.True(report.Success, run.Log);
+    }
+
+    [Fact]
+    public void A_static_user_type_takes_its_share_of_the_visits()
+    {
+        var steps = Steps("HasAStaticUser.Mix");
+
+        Assert.True(Count(steps, "Searches", "(visit)") > 0);
+        Assert.Equal(Count(steps, "Searches", "(visit)"), Count(steps, "Searches", "search"));
+        Assert.True(Count(steps, "Reads", "(visit)") > 0);
+    }
+
+    [Fact]
     public void A_user_type_that_cannot_await_its_steps_is_rejected_and_the_mix_fails()
     {
         var report = run.Mix("HasASyncUser");
