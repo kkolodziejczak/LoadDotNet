@@ -6,7 +6,7 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 | Group | Gives you | State |
 |---|---|---|
 | G1 | Measure one method or endpoint under load | slices 1 to 3 done, 4 and 5 left |
-| G2 | Realistic traffic: a mix of user types, steps inside a visit | spike done, shape agreed |
+| G2 | Realistic traffic: a mix of user types, steps inside a visit | G2.1 done (mix, steps, pauses), the rest left |
 | G3 | Observe and CI: HTTP metrics, OpenTelemetry, JUnit | not started |
 | G4 | Browser users (Playwright) | not started |
 | G5 | BenchmarkDotNet 0.16 | not started |
@@ -17,6 +17,9 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
   `0.15.8-alpha.1`.
 - G1 slice 2: open model (`TargetRps`), ramp-up, limits that fail a case, validation before the run,
   `LoadTests.ExitCode`, docs. On `master`, not on nuget.org yet.
+- G2.1: a mix of user types (`[LoadMix]`, `[User(Share = n)]`), steps timed on their own (`Load.Step`), pauses
+  timed as none (`Load.Pause`), a steps table after the summary and in `{class}-report-steps.csv`, docs in
+  `docs/mixes.md`, the `ShopVisitors` sample. On its branch, not on nuget.org yet.
 - G1 slice 3: state per worker (`WorkerLocal<T>`, `[WorkerSetup]`), `Load.Fail`, reasons for errors in the log and a
   `Top error` column, the `SignedInUsers` HTTP sample, docs in `docs/workers.md`. On `master`, not on nuget.org yet.
 
@@ -74,49 +77,25 @@ From the second review (P3s left open):
 
 ### G2: realistic traffic
 
-- [ ] Several user types at the same time, each with a share of the traffic.
-- [ ] Steps: time each request of a visit on its own; waiting between requests is not timed.
-- [ ] Both ways to drive it: new users at a rate, or a fixed number of users.
+- [x] Several user types at the same time, each with a share of the traffic (G2.1).
+- [x] Steps: time each request of a visit on its own; waiting between requests is not timed (G2.1).
+- [x] Both ways to drive it: new users at a rate, or a fixed number of users (G2.1: `[LoadMix]` takes every
+      `[LoadTest]` setting).
 - [ ] Limits per step.
 - [ ] Data per iteration (users, ids) and a context: worker id, iteration number, cancellation token.
 - [ ] Settings from the command line or the environment.
 
-The shape, agreed after the spike:
+How G2.1 settled what the spike left open (branch `spike/g2-several-methods`, not for merging):
 
-```csharp
-[LoadMix]
-[LoadTest(TargetRps = 50, RampUpSeconds = 10, DurationSeconds = 60)]
-public class ShopVisitors
-{
-    [User(Share = 3)]
-    public async Task ReadsThenComesBack()
-    {
-        await Load.Step("page", () => Get("/page/1"));
-        await Load.Pause(seconds: 1, to: 5);
-        await Load.Step("page", () => Get("/page/2"));
-    }
-
-    [User(Share = 1)]
-    public async Task Searches()
-    {
-        await Load.Step("search", () => Get("/search?q=shoes"));
-        await Load.Step("page", () => Get("/page/7"));
-    }
-}
-```
-
-The summary keeps one row per mix, timed per visit with its pauses. A LoadDotNet table after the summary, also written
-as a CSV file, has a row per user type and step, and per user type for the whole visit: count, errors, p50, p90, p99.
-
-What the spike showed (branch `spike/g2-several-methods`, not for merging):
-
-- One case can run every method of the class: BenchmarkDotNet's generated runnable inherits the user's class, so the
-  engine binds any of them. A 3:1 share gave 381:121 visits; steps were timed without the pauses between them.
-- `[User]` must derive from `[Benchmark]` for BenchmarkDotNet to find a class without a `[Benchmark]` method, and a
-  filter from `[LoadMix]` keeps one case per class. To solve when building it: the row is named after the first user
-  method unless each `[User]` repeats a description; `--filter` matches the class, not a user method; user methods must
-  not run as micro-benchmark cases under another job.
-- Step metrics as summary columns grow by three or more per step and show on every other case too, hence the table.
+- `[User]` derives from `[Benchmark]`, so BenchmarkDotNet finds a class without a `[Benchmark]` method. A filter from
+  `[LoadMix]` keeps the first `[User]` method's case under each mix job, drops `[User]` methods under other jobs, and
+  drops other `[Benchmark]` methods under mix jobs. The engine binds every `[User]` method of the generated runnable,
+  which inherits the user's class.
+- The row is named `Mix` (the `[User]` attribute's description): BenchmarkDotNet names a case only from its method's
+  attribute, so the class's name cannot be used. `--filter` matches the class, not a user method.
+- The steps table is printed after the summary by LoadDotNet's diagnoser and written by its exporter, which a summary
+  has only when its config has them: a class with `[LoadTest]` or `[LoadMix]` on the class, or for a joined summary
+  its first class. The table is also in each case's log, which always shows.
 
 ### G3: observe and CI
 
@@ -161,8 +140,11 @@ What the spike showed (branch `spike/g2-several-methods`, not for merging):
 - Kept values are disposed in the reverse of the order their keys were first kept by any worker, so a value shared by
   workers goes after the values first kept after it, such as each worker's session on a shared connection.
 - Reason counts stay bounded (64 per worker); once a worker sees more, the counts are shown as lower bounds (`≥`).
-- A mix is declared with attributes, `[LoadMix]` on the class and `[User(Share = n)]` on each visit, not in code; its
-  steps show in a LoadDotNet table after the summary, not as summary columns.
+- A mix is declared with attributes, `[LoadMix]` on the class and `[User(Share = n)]` on each visit, not in code;
+  `[LoadMix]` carries the load settings itself, the same ones as `[LoadTest]` through a shared base class. Its steps
+  show in a LoadDotNet table after the summary, not as summary columns.
+- A step fails when it throws or when its visit fails through `Load.Fail` while it runs; it is counted, not timed,
+  and the visit fails with it. Each worker picks visits and pauses from its own seeded sequence.
 
 - The version is BenchmarkDotNet's: 0.15.8 depends on exactly 0.15.8, and our own fixes add a fourth number.
 - .NET 10 only, out of process only, no dependency besides BenchmarkDotNet, and our own latency histogram.

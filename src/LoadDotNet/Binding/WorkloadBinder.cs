@@ -17,7 +17,12 @@ internal static class WorkloadBinder
     public static Workload Bind(object runnable)
     {
         ArgumentNullException.ThrowIfNull(runnable);
-        var method = BenchmarkMethodLocator.Find(runnable);
+        return Bind(runnable, BenchmarkMethodLocator.Find(runnable));
+    }
+
+    /// <summary>Binds another method of the runnable, such as a [User] method of a mix.</summary>
+    public static Workload Bind(object runnable, MethodInfo method)
+    {
         var shape = Classify(method.ReturnType);
         var bound = new DynamicMethod($"LoadDotNet_{method.Name}", shape.IsAsync ? typeof(ValueTask) : typeof(void),
             [typeof(object)], typeof(WorkloadBinder).Module, skipVisibility: true);

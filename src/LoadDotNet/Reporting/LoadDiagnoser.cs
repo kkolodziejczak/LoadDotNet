@@ -25,6 +25,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
     private readonly ConditionalWeakTable<BenchmarkCase, LoadReport> _reports = new();
     private readonly ConditionalWeakTable<BenchmarkCase, string> _lost = new();
     private readonly ConcurrentQueue<string> _untold = new();
+    private readonly ConcurrentQueue<(BenchmarkCase Case, LoadReport Report)> _unshownSteps = new();
 
     private LoadDiagnoser()
     {
@@ -34,7 +35,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
 
     public IEnumerable<string> Ids => ["LoadDotNet"];
 
-    public IEnumerable<IExporter> Exporters => [];
+    public IEnumerable<IExporter> Exporters => [StepsExporter.Instance];
 
     public IEnumerable<IAnalyser> Analysers => [];
 
@@ -84,14 +85,23 @@ internal sealed class LoadDiagnoser : IDiagnoser
     public string? WhyNoReport(BenchmarkCase benchmarkCase) => _lost.TryGetValue(benchmarkCase, out var problem) ? problem : null;
 
     /// <summary>
-    /// Called once a summary is printed, when its config has diagnosers: says why reports were lost since the last
-    /// summary, each once, and forgets the report files of processes that never exited. The summary shows lost reports
-    /// either way, in <see cref="TopErrorColumn"/>.
+    /// Called once a summary is printed, when its config has diagnosers: shows the steps table of each case that took
+    /// steps, says why reports were lost, each once since the last summary, and forgets the report files of processes
+    /// that never exited. The summary shows lost reports either way, in <see cref="TopErrorColumn"/>.
     /// </summary>
     public void DisplayResults(ILogger logger)
     {
+        while (_unshownSteps.TryDequeue(out var steps)) ShowSteps(logger, steps.Case, steps.Report);
         while (_untold.TryDequeue(out var lost)) logger.WriteLineError($"// LoadDotNet: {lost}");
         _pendingReports.Clear();
+    }
+
+    private static void ShowSteps(ILogger logger, BenchmarkCase benchmarkCase, LoadReport report)
+    {
+        var parameters = benchmarkCase.HasParameters ? $" {benchmarkCase.Parameters.DisplayInfo}" : "";
+        logger.WriteLineHeader($"// * LoadDotNet steps: {benchmarkCase.Descriptor.DisplayInfo}: {benchmarkCase.Job.ResolvedId}{parameters} *");
+        foreach (var line in StepsTable.Lines(report.Steps)) logger.WriteLine(line);
+        logger.WriteLine();
     }
 
     public IEnumerable<ValidationError> Validate(ValidationParameters validationParameters) =>
@@ -109,7 +119,11 @@ internal sealed class LoadDiagnoser : IDiagnoser
         // Each launch of a case replaces what an earlier one left, report or problem.
         _reports.Remove(benchmarkCase);
         _lost.Remove(benchmarkCase);
-        if (ProcessChannel.TakeReport(path, out var problem) is { } report) _reports.Add(benchmarkCase, report);
+        if (ProcessChannel.TakeReport(path, out var problem) is { } report)
+        {
+            _reports.Add(benchmarkCase, report);
+            if (report.Steps.Count > 0) _unshownSteps.Enqueue((benchmarkCase, report));
+        }
         else if (problem is not null) Lose(benchmarkCase, problem);
     }
 

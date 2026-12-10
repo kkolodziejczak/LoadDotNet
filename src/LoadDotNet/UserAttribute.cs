@@ -1,0 +1,29 @@
+using System.Runtime.CompilerServices;
+using BenchmarkDotNet.Attributes;
+
+namespace LoadDotNet;
+
+/// <summary>
+/// One user type of a <see cref="LoadMixAttribute"/> class: the method is one visit, and <see cref="Share"/> says how
+/// often this type comes against the others. The method must be public, take no parameters and return
+/// <see cref="Task"/> or <see cref="ValueTask"/> (or their generic forms).
+/// </summary>
+/// <remarks>
+/// It is a [Benchmark] attribute underneath, so BenchmarkDotNet finds the class; the mix runs as one case, shown as
+/// the row "Mix". [User] methods run only in a mix: never alone, nor under another job of the class.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class UserAttribute : BenchmarkAttribute
+{
+    /// <summary>Marks a method as a user type of its class's mix.</summary>
+    /// <param name="sourceCodeLineNumber">Filled in by the compiler, for BenchmarkDotNet's links to the source.</param>
+    /// <param name="sourceCodeFile">Filled in by the compiler, for BenchmarkDotNet's links to the source.</param>
+    public UserAttribute([CallerLineNumber] int sourceCodeLineNumber = 0, [CallerFilePath] string sourceCodeFile = "")
+        : base(sourceCodeLineNumber, sourceCodeFile) => Description = "Mix";
+
+    /// <summary>
+    /// This type's share of the visits, against the shares of the class's other user types: from 1, the default, to
+    /// 1,000,000. Shares 3 and 1 give about three visits of the first type for each of the second.
+    /// </summary>
+    public int Share { get; set; } = 1;
+}

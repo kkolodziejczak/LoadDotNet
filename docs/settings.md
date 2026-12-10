@@ -1,6 +1,6 @@
 # Settings reference
 
-Every load profile is configured through `[LoadTest]` properties. Settings are validated before any benchmark runs, and there is no CLI override for `[LoadTest]` properties at run time.
+Every load profile is configured through `[LoadTest]` properties, or the same properties of `[LoadMix]` for a [mix](mixes.md), where each call is one visit. Settings are validated before any benchmark runs, and there is no CLI override for `[LoadTest]` properties at run time.
 
 ## Load shape
 
@@ -58,6 +58,7 @@ When you omit `Name`, LoadDotNet builds one from the model, `Workers`, and every
 
 - Closed model base: `Load-{workers}w` (for example, `Load-16w`)
 - Open model base: `Load-{rate}rps-{workers}w` (for example, `Load-2000rps-200w`)
+- A mix starts with `Mix-` instead of `Load-` (for example, `Mix-20rps-64w`)
 - Non-default timing suffixes: `-{DurationSeconds}s`, `-{WarmupSeconds}s-warmup`, `-{DrainTimeoutSeconds}s-drain`, `-{RampUpSeconds}s-ramp`
 
 Examples of generated names: `Load-2w-1s-0.2s-warmup`, `Load-4w-1s-0s-warmup-0.5s-ramp`, `Load-1000rps-4w-1s-0s-warmup`.

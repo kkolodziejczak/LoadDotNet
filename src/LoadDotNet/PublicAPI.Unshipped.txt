@@ -3,42 +3,49 @@ LoadDotNet.Engine.LoadEngineFactory
 LoadDotNet.Engine.LoadEngineFactory.CreateReadyToRun(BenchmarkDotNet.Engines.EngineParameters! engineParameters) -> BenchmarkDotNet.Engines.IEngine!
 LoadDotNet.Engine.LoadEngineFactory.LoadEngineFactory() -> void
 LoadDotNet.Load
+LoadDotNet.LoadMixAttribute
+LoadDotNet.LoadMixAttribute.LoadMixAttribute() -> void
+LoadDotNet.LoadProfileAttribute
+LoadDotNet.LoadProfileAttribute.AllowAbandonedWorkers.get -> bool
+LoadDotNet.LoadProfileAttribute.AllowAbandonedWorkers.set -> void
+LoadDotNet.LoadProfileAttribute.Config.get -> BenchmarkDotNet.Configs.IConfig!
+LoadDotNet.LoadProfileAttribute.DrainTimeoutSeconds.get -> double
+LoadDotNet.LoadProfileAttribute.DrainTimeoutSeconds.set -> void
+LoadDotNet.LoadProfileAttribute.DurationSeconds.get -> double
+LoadDotNet.LoadProfileAttribute.DurationSeconds.set -> void
+LoadDotNet.LoadProfileAttribute.MaxDroppedRatio.get -> double
+LoadDotNet.LoadProfileAttribute.MaxDroppedRatio.set -> void
+LoadDotNet.LoadProfileAttribute.MaxErrorRatio.get -> double
+LoadDotNet.LoadProfileAttribute.MaxErrorRatio.set -> void
+LoadDotNet.LoadProfileAttribute.MaxLatencyMilliseconds.get -> double
+LoadDotNet.LoadProfileAttribute.MaxLatencyMilliseconds.set -> void
+LoadDotNet.LoadProfileAttribute.MaxP50Milliseconds.get -> double
+LoadDotNet.LoadProfileAttribute.MaxP50Milliseconds.set -> void
+LoadDotNet.LoadProfileAttribute.MaxP90Milliseconds.get -> double
+LoadDotNet.LoadProfileAttribute.MaxP90Milliseconds.set -> void
+LoadDotNet.LoadProfileAttribute.MaxP99Milliseconds.get -> double
+LoadDotNet.LoadProfileAttribute.MaxP99Milliseconds.set -> void
+LoadDotNet.LoadProfileAttribute.MaxQueue.get -> int
+LoadDotNet.LoadProfileAttribute.MaxQueue.set -> void
+LoadDotNet.LoadProfileAttribute.MinOpsPerSecond.get -> double
+LoadDotNet.LoadProfileAttribute.MinOpsPerSecond.set -> void
+LoadDotNet.LoadProfileAttribute.Name.get -> string?
+LoadDotNet.LoadProfileAttribute.Name.set -> void
+LoadDotNet.LoadProfileAttribute.RampUpSeconds.get -> double
+LoadDotNet.LoadProfileAttribute.RampUpSeconds.set -> void
+LoadDotNet.LoadProfileAttribute.TargetRps.get -> double
+LoadDotNet.LoadProfileAttribute.TargetRps.set -> void
+LoadDotNet.LoadProfileAttribute.WarmupSeconds.get -> double
+LoadDotNet.LoadProfileAttribute.WarmupSeconds.set -> void
+LoadDotNet.LoadProfileAttribute.Workers.get -> int
+LoadDotNet.LoadProfileAttribute.Workers.set -> void
 LoadDotNet.LoadTestAttribute
-LoadDotNet.LoadTestAttribute.AllowAbandonedWorkers.get -> bool
-LoadDotNet.LoadTestAttribute.AllowAbandonedWorkers.set -> void
-LoadDotNet.LoadTestAttribute.Config.get -> BenchmarkDotNet.Configs.IConfig!
-LoadDotNet.LoadTestAttribute.DrainTimeoutSeconds.get -> double
-LoadDotNet.LoadTestAttribute.DrainTimeoutSeconds.set -> void
-LoadDotNet.LoadTestAttribute.DurationSeconds.get -> double
-LoadDotNet.LoadTestAttribute.DurationSeconds.set -> void
 LoadDotNet.LoadTestAttribute.LoadTestAttribute() -> void
-LoadDotNet.LoadTestAttribute.MaxDroppedRatio.get -> double
-LoadDotNet.LoadTestAttribute.MaxDroppedRatio.set -> void
-LoadDotNet.LoadTestAttribute.MaxErrorRatio.get -> double
-LoadDotNet.LoadTestAttribute.MaxErrorRatio.set -> void
-LoadDotNet.LoadTestAttribute.MaxLatencyMilliseconds.get -> double
-LoadDotNet.LoadTestAttribute.MaxLatencyMilliseconds.set -> void
-LoadDotNet.LoadTestAttribute.MaxP50Milliseconds.get -> double
-LoadDotNet.LoadTestAttribute.MaxP50Milliseconds.set -> void
-LoadDotNet.LoadTestAttribute.MaxP90Milliseconds.get -> double
-LoadDotNet.LoadTestAttribute.MaxP90Milliseconds.set -> void
-LoadDotNet.LoadTestAttribute.MaxP99Milliseconds.get -> double
-LoadDotNet.LoadTestAttribute.MaxP99Milliseconds.set -> void
-LoadDotNet.LoadTestAttribute.MaxQueue.get -> int
-LoadDotNet.LoadTestAttribute.MaxQueue.set -> void
-LoadDotNet.LoadTestAttribute.MinOpsPerSecond.get -> double
-LoadDotNet.LoadTestAttribute.MinOpsPerSecond.set -> void
-LoadDotNet.LoadTestAttribute.Name.get -> string?
-LoadDotNet.LoadTestAttribute.Name.set -> void
-LoadDotNet.LoadTestAttribute.RampUpSeconds.get -> double
-LoadDotNet.LoadTestAttribute.RampUpSeconds.set -> void
-LoadDotNet.LoadTestAttribute.TargetRps.get -> double
-LoadDotNet.LoadTestAttribute.TargetRps.set -> void
-LoadDotNet.LoadTestAttribute.WarmupSeconds.get -> double
-LoadDotNet.LoadTestAttribute.WarmupSeconds.set -> void
-LoadDotNet.LoadTestAttribute.Workers.get -> int
-LoadDotNet.LoadTestAttribute.Workers.set -> void
 LoadDotNet.LoadTests
+LoadDotNet.UserAttribute
+LoadDotNet.UserAttribute.Share.get -> int
+LoadDotNet.UserAttribute.Share.set -> void
+LoadDotNet.UserAttribute.UserAttribute(int sourceCodeLineNumber = 0, string! sourceCodeFile = "") -> void
 LoadDotNet.WorkerLocal<T>
 LoadDotNet.WorkerLocal<T>.Value.get -> T
 LoadDotNet.WorkerLocal<T>.Value.set -> void
@@ -47,5 +54,8 @@ LoadDotNet.WorkerSetupAttribute
 LoadDotNet.WorkerSetupAttribute.WorkerSetupAttribute() -> void
 override LoadDotNet.Engine.LoadEngineFactory.ToString() -> string!
 static LoadDotNet.Load.Fail(string! reason) -> void
+static LoadDotNet.Load.Pause(double seconds, double to) -> System.Threading.Tasks.Task!
+static LoadDotNet.Load.Step(string! name, System.Func<System.Threading.Tasks.Task!>! step) -> System.Threading.Tasks.Task!
+static LoadDotNet.Load.Step<T>(string! name, System.Func<System.Threading.Tasks.Task<T>!>! step) -> System.Threading.Tasks.Task<T>!
 static LoadDotNet.LoadTests.ExitCode(BenchmarkDotNet.Reports.Summary! summary) -> int
 static LoadDotNet.LoadTests.ExitCode(System.Collections.Generic.IEnumerable<BenchmarkDotNet.Reports.Summary!>! summaries) -> int

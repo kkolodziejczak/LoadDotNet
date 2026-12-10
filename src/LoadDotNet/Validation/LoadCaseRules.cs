@@ -5,6 +5,7 @@ using BenchmarkDotNet.Validators;
 using LoadDotNet.Binding;
 using LoadDotNet.Configuration;
 using LoadDotNet.Engine;
+using LoadDotNet.Mixes;
 
 namespace LoadDotNet.Validation;
 
@@ -24,7 +25,8 @@ internal static class LoadCaseRules
         (benchmarkCase, _) => Problem(benchmarkCase.Descriptor.IterationSetupMethod is not null || benchmarkCase.Descriptor.IterationCleanupMethod is not null,
             IterationHooks.Problem),
         (benchmarkCase, _) => WorkerSetupMethod.Problems(benchmarkCase.Descriptor.Type),
-        (_, settings) => settings.Problems().Select(problem => $"has a [LoadTest] setting out of range: {problem}"),
+        (benchmarkCase, settings) => MixUsers.Problems(benchmarkCase.Descriptor.Type, () => benchmarkCase.Descriptor.WorkloadMethod, settings.IsMix),
+        (_, settings) => settings.Problems().Select(problem => $"has a [{(settings.IsMix ? "LoadMix" : "LoadTest")}] setting out of range: {problem}"),
     ];
 
     public static IEnumerable<ValidationError> Check(IEnumerable<BenchmarkCase> benchmarks)

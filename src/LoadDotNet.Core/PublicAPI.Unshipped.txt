@@ -100,6 +100,7 @@ LoadDotNet.Core.Reporting.StepReport.Step.init -> void
 LoadDotNet.Core.Reporting.StepReport.StepReport(string? User, string? Step, long Count, long Errors, double? P50, double? P90, double? P99) -> void
 LoadDotNet.Core.Reporting.StepReport.User.get -> string?
 LoadDotNet.Core.Reporting.StepReport.User.init -> void
+LoadDotNet.Core.Reporting.StepsTable
 LoadDotNet.Core.Running.ArrivalRate
 LoadDotNet.Core.Running.ArrivalRate.<Clone>$() -> LoadDotNet.Core.Running.ArrivalRate!
 LoadDotNet.Core.Running.ArrivalRate.ArrivalRate(double perSecond) -> void
@@ -248,6 +249,7 @@ static LoadDotNet.Core.Reporting.MetricDefinition.operator !=(LoadDotNet.Core.Re
 static LoadDotNet.Core.Reporting.MetricDefinition.operator ==(LoadDotNet.Core.Reporting.MetricDefinition? left, LoadDotNet.Core.Reporting.MetricDefinition? right) -> bool
 static LoadDotNet.Core.Reporting.StepReport.operator !=(LoadDotNet.Core.Reporting.StepReport? left, LoadDotNet.Core.Reporting.StepReport? right) -> bool
 static LoadDotNet.Core.Reporting.StepReport.operator ==(LoadDotNet.Core.Reporting.StepReport? left, LoadDotNet.Core.Reporting.StepReport? right) -> bool
+static LoadDotNet.Core.Reporting.StepsTable.Lines(System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Reporting.StepReport!>! steps) -> System.Collections.Generic.IReadOnlyList<string!>!
 static LoadDotNet.Core.Running.ArrivalRate.operator !=(LoadDotNet.Core.Running.ArrivalRate? left, LoadDotNet.Core.Running.ArrivalRate? right) -> bool
 static LoadDotNet.Core.Running.ArrivalRate.operator ==(LoadDotNet.Core.Running.ArrivalRate? left, LoadDotNet.Core.Running.ArrivalRate? right) -> bool
 static LoadDotNet.Core.Running.LoadPhase.Of(LoadDotNet.Core.Workloads.Mix! mix, LoadDotNet.Core.Running.LoadProfile! profile, System.TimeProvider? time = null, LoadDotNet.Core.Running.ILoadPhaseObserver? observer = null, LoadDotNet.Core.Workers.WorkerStates? workers = null) -> LoadDotNet.Core.Running.LoadPhase!
