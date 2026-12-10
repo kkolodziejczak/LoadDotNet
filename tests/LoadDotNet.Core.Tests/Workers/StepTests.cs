@@ -55,7 +55,7 @@ public class StepTests
     {
         string? answer = null;
 
-        Run(new Workload.Async(async () => answer = await WorkerState.Current!.Step("page", () => Task.FromResult("42"))));
+        Run(new Workload.Async(async () => answer = await WorkerState.Step("page", () => Task.FromResult("42"))));
 
         Assert.Equal("42", answer);
     }
@@ -66,7 +66,7 @@ public class StepTests
         var result = Run(new Workload.Async(async () =>
         {
             await Step("page", HundredMicroseconds);
-            await WorkerState.Current!.Step("search", () =>
+            await WorkerState.Step("search", () =>
             {
                 _time.Advance(HundredMicroseconds);
                 throw new InvalidOperationException("no index");
@@ -85,9 +85,9 @@ public class StepTests
         var result = Run(new Workload.Async(async () =>
         {
             await Step("before", HundredMicroseconds);
-            await WorkerState.Current!.Step("checkout", () =>
+            await WorkerState.Step("checkout", () =>
             {
-                WorkerState.Current.Fail("HTTP 503");
+                WorkerState.Current!.Fail("HTTP 503");
                 return Task.CompletedTask;
             });
             await Step("after", HundredMicroseconds);
@@ -133,7 +133,7 @@ public class StepTests
     {
         var workers = new WorkerStates(1);
         var ran = false;
-        workers.SetUp(new Workload.Async(async () => await WorkerState.Current!.Step("login", () =>
+        workers.SetUp(new Workload.Async(async () => await WorkerState.Step("login", () =>
         {
             ran = true;
             return Task.CompletedTask;
@@ -151,7 +151,7 @@ public class StepTests
     [InlineData(" ")]
     [InlineData("\u0001")]
     public void A_step_needs_a_name_with_text(string name) =>
-        Assert.StartsWith("ArgumentException: A step's name needs some text", Failure(() => WorkerState.Current!.Step(name, () => Task.CompletedTask)), StringComparison.Ordinal);
+        Assert.StartsWith("ArgumentException: A step's name needs some text", Failure(() => WorkerState.Step(name, () => Task.CompletedTask)), StringComparison.Ordinal);
 
     [Fact]
     public void A_pause_waits_on_the_phase_clock_and_is_timed_as_no_step()
@@ -160,7 +160,7 @@ public class StepTests
 
         var result = Run(new Workload.Async(async () =>
         {
-            var pause = WorkerState.Current!.Pause(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10));
+            var pause = WorkerState.Pause(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10));
             _time.Advance(TimeSpan.FromMilliseconds(9.9));
             var early = pause.IsCompleted;
             _time.Advance(TimeSpan.FromMilliseconds(0.1));
@@ -180,7 +180,7 @@ public class StepTests
 
         Run(new Workload.Async(async () =>
         {
-            var pause = WorkerState.Current!.Pause(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20));
+            var pause = WorkerState.Pause(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20));
             _time.Advance(TimeSpan.FromMilliseconds(9.9));
             lengths.Add(pause.IsCompleted);
             _time.Advance(TimeSpan.FromMilliseconds(10.1));
@@ -194,14 +194,14 @@ public class StepTests
     [InlineData(-1, 0)]
     [InlineData(2, 1)]
     public void A_pause_is_not_negative_and_its_longest_is_not_shorter_than_its_shortest(int shortest, int longest) =>
-        Assert.StartsWith("ArgumentOutOfRangeException", Failure(() => WorkerState.Current!.Pause(TimeSpan.FromMilliseconds(shortest), TimeSpan.FromMilliseconds(longest))),
+        Assert.StartsWith("ArgumentOutOfRangeException", Failure(() => WorkerState.Pause(TimeSpan.FromMilliseconds(shortest), TimeSpan.FromMilliseconds(longest))),
             StringComparison.Ordinal);
 
     /// <summary>Why a worker's setup that does this failed: the arguments are checked as a worker, outside a phase.</summary>
     private static string Failure(Func<Task> setup) =>
         Assert.Single(new WorkerStates(1).SetUp(new Workload.Async(async () => await setup()))).Reason;
 
-    private Task Step(string name, TimeSpan cost, bool yields = false) => WorkerState.Current!.Step(name, async () =>
+    private Task Step(string name, TimeSpan cost, bool yields = false) => WorkerState.Step(name, async () =>
     {
         if (yields) await Task.Yield();
         _time.Advance(cost);

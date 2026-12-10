@@ -11,6 +11,8 @@ internal sealed class WorkerRecorder
     private readonly long[] _operations;
     private readonly long[] _successes;
     private readonly long[] _successLatency;
+    private readonly List<StepTally> _steps = [];
+    private readonly Dictionary<(int User, string? Step), StepTally> _stepsByKey = [];
 
     /// <param name="seconds">Seconds of the window, rounded up: every call starts inside one of them.</param>
     /// <param name="ticksPerSecond">Frequency of the clock the start times come from.</param>
@@ -54,9 +56,6 @@ internal sealed class WorkerRecorder
 
     /// <summary>The steps and visits recorded, in the order each was first seen.</summary>
     public IReadOnlyList<StepTally> Steps => _steps;
-
-    private readonly List<StepTally> _steps = [];
-    private readonly Dictionary<(int User, string? Step), StepTally> _stepsByKey = [];
 
     /// <summary>Records a visit of a mix as one of its user type.</summary>
     /// <param name="user">Which user type made it.</param>

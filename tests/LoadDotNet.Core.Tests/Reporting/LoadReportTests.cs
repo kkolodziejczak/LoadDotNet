@@ -234,14 +234,14 @@ public class LoadReportTests
         var time = new ManualTime();
         var mix = new Mix([new UserType("reader", 1, async () =>
         {
-            await WorkerState.Current!.Step("page", () =>
+            await WorkerState.Step("page", () =>
             {
                 time.Advance(HundredMicroseconds);
                 return Task.CompletedTask;
             });
-            await WorkerState.Current.Step("pay", () =>
+            await WorkerState.Step("pay", () =>
             {
-                WorkerState.Current.Fail("declined");
+                WorkerState.Current!.Fail("declined");
                 return Task.CompletedTask;
             });
         })]);

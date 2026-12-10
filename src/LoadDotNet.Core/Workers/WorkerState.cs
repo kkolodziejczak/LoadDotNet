@@ -119,38 +119,38 @@ public sealed class WorkerState
     }
 
     /// <summary>
-    /// Runs one step of the call this worker is making, and times it on its own: the results show each step apart from
-    /// the call, and the time between steps, such as a <see cref="Pause"/>, counts for none of them. A step fails, and
-    /// is counted, not timed, when it throws or when the call fails through <see cref="Fail"/> while it runs; the
-    /// call fails with it. Outside a load phase, as in a setup, the step just runs.
+    /// Runs one step of the call the current worker is making, and times it on its own: the results show each step apart
+    /// from the call, and the time between steps, such as a <see cref="Pause"/>, counts for none of them. A step fails,
+    /// and is counted, not timed, when it throws or when the call fails through <see cref="Fail"/> while it runs; the
+    /// call fails with it. Outside a load phase, as in a setup or a micro-benchmark, the step just runs.
     /// </summary>
     /// <typeparam name="T">What the step returns.</typeparam>
     /// <param name="name">How the results name the step; some text. Steps with the same name are counted together.</param>
     /// <param name="step">The step.</param>
     /// <returns>What the step returned; what it threw is thrown again.</returns>
-    public async Task<T> Step<T>(string name, Func<Task<T>> step)
+    public static async Task<T> Step<T>(string name, Func<Task<T>> step)
     {
         ThrowIfNoText(name, nameof(name), "A step's name");
         ArgumentNullException.ThrowIfNull(step);
-        if (_time is not { } time) return await step().ConfigureAwait(false);
-        var failedBefore = Volatile.Read(ref _failure) is not null;
+        if (Current is not { _time: { } time } worker) return await step().ConfigureAwait(false);
+        var failedBefore = Volatile.Read(ref worker._failure) is not null;
         var started = time.GetTimestamp();
         try
         {
             var result = await step().ConfigureAwait(false);
             var nanoseconds = (long)((time.GetTimestamp() - started) * (1e9 / time.TimestampFrequency));
-            Log(name, failedBefore || Volatile.Read(ref _failure) is null ? nanoseconds : null);
+            worker.Log(name, failedBefore || Volatile.Read(ref worker._failure) is null ? nanoseconds : null);
             return result;
         }
         catch
         {
-            Log(name, null);
+            worker.Log(name, null);
             throw;
         }
     }
 
     /// <inheritdoc cref="Step{T}"/>
-    public Task Step(string name, Func<Task> step)
+    public static Task Step(string name, Func<Task> step)
     {
         ArgumentNullException.ThrowIfNull(step);
         return Step(name, async () =>
@@ -162,18 +162,20 @@ public sealed class WorkerState
 
     /// <summary>
     /// Waits for a time picked at random from <paramref name="shortest"/> to <paramref name="longest"/>, as a user
-    /// reading a page does. It is not timed as a step, but it is part of the visit, and a visit still pausing when the
-    /// window ends is waited for like any other call. Each worker picks from its own seeded sequence.
+    /// reading a page does; each worker picks from its own seeded sequence, on its phase's clock. It is not timed as a
+    /// step, but it is part of the visit, and a visit still pausing when the window ends is waited for like any other
+    /// call. Outside a worker it waits halfway between the two.
     /// </summary>
     /// <param name="shortest">The shortest wait; zero or more.</param>
     /// <param name="longest">The longest wait; at least <paramref name="shortest"/>.</param>
-    public Task Pause(TimeSpan shortest, TimeSpan longest)
+    public static Task Pause(TimeSpan shortest, TimeSpan longest)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(shortest, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(longest, shortest);
+        if (Current is not { } worker) return Task.Delay((shortest + longest) / 2, TimeProvider.System);
         double fraction;
-        lock (_stepping) fraction = _random.NextDouble();
-        return Task.Delay(shortest + ((longest - shortest) * fraction), _time ?? TimeProvider.System);
+        lock (worker._stepping) fraction = worker._random.NextDouble();
+        return Task.Delay(shortest + ((longest - shortest) * fraction), worker._time ?? TimeProvider.System);
     }
 
     /// <summary>Picks a number from 0 to <paramref name="below"/> minus 1 from this worker's seeded sequence.</summary>
@@ -200,14 +202,14 @@ public sealed class WorkerState
         }
     }
 
-    /// <summary>Makes this the state of the code that runs from here on, until the calling method returns.</summary>
-    internal void MakeCurrent() => CurrentState.Value = this;
-
-    /// <summary>As <see cref="MakeCurrent()"/>, for the calls of a load phase: their steps are timed on its clock.</summary>
-    internal void MakeCurrent(TimeProvider time)
+    /// <summary>
+    /// Makes this the state of the code that runs from here on, until the calling method returns: the calls of a load
+    /// phase, whose steps are timed on its clock, or with no clock a setup, whose steps just run.
+    /// </summary>
+    internal void MakeCurrent(TimeProvider? time = null)
     {
         _time = time;
-        MakeCurrent();
+        CurrentState.Value = this;
     }
 
     /// <summary>

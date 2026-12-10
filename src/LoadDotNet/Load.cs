@@ -1,3 +1,4 @@
+using System.Globalization;
 using LoadDotNet.Core.Workers;
 
 namespace LoadDotNet;
@@ -55,20 +56,11 @@ public static class Load
     /// </code>
     /// </example>
     /// <exception cref="ArgumentException">The name has no text: it is empty, white space or control characters.</exception>
-    public static Task<T> Step<T>(string name, Func<Task<T>> step) =>
-        WorkerState.Current is { } worker ? worker.Step(name, step) : RunOutsideWorker(name, step);
+    public static Task<T> Step<T>(string name, Func<Task<T>> step) => WorkerState.Step(name, step);
 
     /// <inheritdoc cref="Step{T}(string, Func{Task{T}})"/>
     /// <returns>The step; what it threw is thrown again.</returns>
-    public static Task Step(string name, Func<Task> step) =>
-        WorkerState.Current is { } worker ? worker.Step(name, step) : RunOutsideWorker(name, step);
-
-    private static T RunOutsideWorker<T>(string name, Func<T> step)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentNullException.ThrowIfNull(step);
-        return step();
-    }
+    public static Task Step(string name, Func<Task> step) => WorkerState.Step(name, step);
 
     /// <summary>
     /// Waits as a user does between steps, for a time picked at random from <paramref name="seconds"/> to
@@ -79,16 +71,13 @@ public static class Load
     /// <param name="seconds">The shortest wait, in seconds: from 0 to 86,400 (one day).</param>
     /// <param name="to">The longest wait, in seconds: from <paramref name="seconds"/> to 86,400. The same for a fixed wait.</param>
     /// <exception cref="ArgumentOutOfRangeException">A wait is out of its range, or not a number.</exception>
-    public static Task Pause(double seconds, double to)
-    {
-        var shortest = Seconds(seconds, 0, nameof(seconds));
-        var longest = Seconds(to, seconds, nameof(to));
-        return WorkerState.Current is { } worker ? worker.Pause(shortest, longest) : Task.Delay((shortest + longest) / 2, TimeProvider.System);
-    }
+    public static Task Pause(double seconds, double to) =>
+        WorkerState.Pause(Seconds(seconds, 0, nameof(seconds)), Seconds(to, seconds, nameof(to)));
 
     private static TimeSpan Seconds(double seconds, double least, string parameter) =>
         seconds >= least && seconds <= MaxPauseSeconds ? TimeSpan.FromSeconds(seconds)
-        : throw new ArgumentOutOfRangeException(parameter, seconds, $"A pause lasts from {least} to {MaxPauseSeconds:N0} seconds.");
+        : throw new ArgumentOutOfRangeException(parameter, seconds,
+            string.Create(CultureInfo.InvariantCulture, $"A pause lasts from {least} to {MaxPauseSeconds:N0} seconds."));
 
     private const double MaxPauseSeconds = 86_400;
 }

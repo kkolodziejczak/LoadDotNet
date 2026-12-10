@@ -153,10 +153,7 @@ LoadDotNet.Core.Thresholds.ThroughputFloor.ThroughputFloor(double operationsPerS
 LoadDotNet.Core.Workers.WorkerState
 LoadDotNet.Core.Workers.WorkerState.Fail(string! reason) -> void
 LoadDotNet.Core.Workers.WorkerState.Index.get -> int
-LoadDotNet.Core.Workers.WorkerState.Pause(System.TimeSpan shortest, System.TimeSpan longest) -> System.Threading.Tasks.Task!
 LoadDotNet.Core.Workers.WorkerState.SetValue<T>(object! key, T value) -> void
-LoadDotNet.Core.Workers.WorkerState.Step(string! name, System.Func<System.Threading.Tasks.Task!>! step) -> System.Threading.Tasks.Task!
-LoadDotNet.Core.Workers.WorkerState.Step<T>(string! name, System.Func<System.Threading.Tasks.Task<T>!>! step) -> System.Threading.Tasks.Task<T>!
 LoadDotNet.Core.Workers.WorkerState.TryGetValue<T>(object! key, out T value) -> bool
 LoadDotNet.Core.Workers.WorkerStates
 LoadDotNet.Core.Workers.WorkerStates.Count.get -> int
@@ -256,6 +253,9 @@ static LoadDotNet.Core.Running.LoadPhase.Of(LoadDotNet.Core.Workloads.Mix! mix, 
 static LoadDotNet.Core.Running.LoadProfile.operator !=(LoadDotNet.Core.Running.LoadProfile? left, LoadDotNet.Core.Running.LoadProfile? right) -> bool
 static LoadDotNet.Core.Running.LoadProfile.operator ==(LoadDotNet.Core.Running.LoadProfile? left, LoadDotNet.Core.Running.LoadProfile? right) -> bool
 static LoadDotNet.Core.Workers.WorkerState.Current.get -> LoadDotNet.Core.Workers.WorkerState?
+static LoadDotNet.Core.Workers.WorkerState.Pause(System.TimeSpan shortest, System.TimeSpan longest) -> System.Threading.Tasks.Task!
+static LoadDotNet.Core.Workers.WorkerState.Step(string! name, System.Func<System.Threading.Tasks.Task!>! step) -> System.Threading.Tasks.Task!
+static LoadDotNet.Core.Workers.WorkerState.Step<T>(string! name, System.Func<System.Threading.Tasks.Task<T>!>! step) -> System.Threading.Tasks.Task<T>!
 static LoadDotNet.Core.Workers.WorkerState.TryFailCurrent(string! reason) -> bool
 static LoadDotNet.Core.Workloads.Workload.Async.operator !=(LoadDotNet.Core.Workloads.Workload.Async? left, LoadDotNet.Core.Workloads.Workload.Async? right) -> bool
 static LoadDotNet.Core.Workloads.Workload.Async.operator ==(LoadDotNet.Core.Workloads.Workload.Async? left, LoadDotNet.Core.Workloads.Workload.Async? right) -> bool

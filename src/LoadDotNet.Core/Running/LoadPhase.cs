@@ -14,8 +14,7 @@ public sealed class LoadPhase
     /// <summary>How long the pacer may take to finish once the workers are done.</summary>
     private static readonly TimeSpan PacerEndsWithin = TimeSpan.FromSeconds(10);
 
-    private readonly Func<Worker, StartGate, CancellationToken, Task> _start;
-    private readonly string[]? _userNames;
+    private readonly Calls _calls;
     private readonly LoadProfile _profile;
     private readonly TimeProvider _time;
     private readonly ILoadPhaseObserver _observer;
@@ -35,7 +34,7 @@ public sealed class LoadPhase
     /// <see cref="LoadProfile.Workers"/>. New states, none of them set up, when omitted.
     /// </param>
     public LoadPhase(Workload workload, LoadProfile profile, TimeProvider? time = null, ILoadPhaseObserver? observer = null, WorkerStates? workers = null)
-        : this(Starter(workload), null, profile, time, observer, workers)
+        : this(Calls.Of(workload ?? throw new ArgumentNullException(nameof(workload))), profile, time, observer, workers)
     {
     }
 
@@ -51,16 +50,13 @@ public sealed class LoadPhase
     public static LoadPhase Of(Mix mix, LoadProfile profile, TimeProvider? time = null, ILoadPhaseObserver? observer = null, WorkerStates? workers = null)
     {
         ArgumentNullException.ThrowIfNull(mix);
-        var visits = Visits.Of(mix);
-        return new LoadPhase(Starter(visits), visits.UserNames, profile, time, observer, workers);
+        return new LoadPhase(Calls.Of(mix), profile, time, observer, workers);
     }
 
-    private LoadPhase(Func<LoadPhase, Func<Worker, StartGate, CancellationToken, Task>> start, string[]? userNames, LoadProfile profile,
-        TimeProvider? time, ILoadPhaseObserver? observer, WorkerStates? workers)
+    private LoadPhase(Calls calls, LoadProfile profile, TimeProvider? time, ILoadPhaseObserver? observer, WorkerStates? workers)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        _start = start(this);
-        _userNames = userNames;
+        _calls = calls;
         _profile = profile;
         _time = time ?? TimeProvider.System;
         _observer = observer ?? NoObserver.Instance;
@@ -106,7 +102,7 @@ public sealed class LoadPhase
 
         var elapsed = _time.GetElapsedTime(gate.Window.Start);
         var finished = workers.Except(abandoned).Select(worker => worker.Recorder).ToArray();
-        return LoadPhaseResult.Merge(finished, _userNames, abandoned.Length, _arrivals.Offered, Dropped(workers), _profile, elapsed);
+        return LoadPhaseResult.Merge(finished, _calls.UserNames, abandoned.Length, _arrivals.Offered, Dropped(workers), _profile, elapsed);
     }
 
     /// <summary>
@@ -198,22 +194,11 @@ public sealed class LoadPhase
     private Worker StartWorker(int index, WorkerRecorder recorder, StartGate gate, CancellationToken cancellationToken)
     {
         var worker = new Worker(recorder, _arrivals.CursorFor(index), _workers[index]);
-        worker.Task = _start(worker, gate, cancellationToken);
+        worker.Task = _calls.Sync is { } call
+            ? DedicatedThread.Start($"LoadDotNet worker {index}", ThreadPriority.Normal, () => CallInTurn(call, worker, gate, cancellationToken))
+            : Task.Run(() => CallInTurnAsync(worker, gate, cancellationToken), CancellationToken.None);
         return worker;
     }
-
-    /// <summary>How a phase starts a worker: sync calls on a dedicated thread, async calls and visits on the thread pool.</summary>
-    private static Func<LoadPhase, Func<Worker, StartGate, CancellationToken, Task>> Starter(Workload workload)
-    {
-        ArgumentNullException.ThrowIfNull(workload);
-        return workload.Match(
-            sync => (Func<LoadPhase, Func<Worker, StartGate, CancellationToken, Task>>)(phase => (worker, gate, cancellationToken) =>
-                DedicatedThread.Start($"LoadDotNet worker {worker.State.Index}", ThreadPriority.Normal, () => phase.CallInTurn(sync.Call, worker, gate, cancellationToken))),
-            async => Starter(Visits.Of(async.Call)));
-    }
-
-    private static Func<LoadPhase, Func<Worker, StartGate, CancellationToken, Task>> Starter(Visits visits) =>
-        phase => (worker, gate, cancellationToken) => Task.Run(() => phase.CallInTurnAsync(visits, worker, gate, cancellationToken), CancellationToken.None);
 
     private void CallInTurn(Action call, Worker worker, StartGate gate, CancellationToken cancellationToken)
     {
@@ -242,7 +227,7 @@ public sealed class LoadPhase
         }
     }
 
-    private async Task CallInTurnAsync(Visits visits, Worker worker, StartGate gate, CancellationToken cancellationToken)
+    private async Task CallInTurnAsync(Worker worker, StartGate gate, CancellationToken cancellationToken)
     {
         worker.State.MakeCurrent(_time);
         // Stryker disable once Statement : runs only when the runtime cannot start a thread; a test would need control over thread start-up.
@@ -259,13 +244,13 @@ public sealed class LoadPhase
                 continue;
             }
             if (!worker.TryEnter()) return;
-            var user = visits.Pick(worker.State);
+            var user = _calls.Pick(worker.State);
             Exception? thrown = null;
             try
             {
                 // Awaited here rather than in a helper: one state machine per worker, no allocation per call.
                 // Workers run on the thread pool, which has no synchronization context to return to.
-                await visits.CallOf(user)();
+                await _calls.VisitOf(user)();
             }
             catch (Exception exception)
             {
@@ -312,7 +297,7 @@ public sealed class LoadPhase
         var failure = worker.State.FailureOf(thrown);
         var latency = (long)((ended - due) * _nanosecondsPerTick);
         worker.Recorder.Record(due - window.Start, latency, failure);
-        if (_userNames is not null) worker.Recorder.RecordVisit(user, failure is null ? latency : null);
+        if (_calls.UserNames is not null) worker.Recorder.RecordVisit(user, failure is null ? latency : null);
         if (worker.State.TakeSteps() is { Length: > 0 } steps) worker.Recorder.RecordSteps(user, steps);
     }
 
