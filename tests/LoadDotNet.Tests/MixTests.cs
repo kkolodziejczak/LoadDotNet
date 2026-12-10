@@ -78,6 +78,15 @@ public class MixTests(BenchmarkRun run)
         Assert.DoesNotContain(run.Summary.BenchmarksCases, benchmarkCase => benchmarkCase.Job.ResolvedId == "NotInAMix" && benchmarkCase.Descriptor.Type.Name == "VisitsAShop");
 
     [Fact]
+    public void A_user_type_that_counts_several_operations_per_visit_is_rejected_and_the_mix_fails()
+    {
+        var report = run.Mix(nameof(CountsOperationsInAVisit));
+
+        Assert.False(report.Success);
+        Assert.Contains("has a [User] method, ReadsTenPages, with OperationsPerInvoke = 10; a visit counts as one operation.", run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_mix_profile_named_like_the_one_user_methods_bring_still_runs()
     {
         var report = Assert.Single(run.Summary.Reports, report => report.BenchmarkCase.Descriptor.Type.Name == nameof(NamesItsMixNotInAMix));

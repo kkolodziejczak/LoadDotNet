@@ -42,7 +42,7 @@ public class ShopVisitors
   for a call: `TargetRps` is visits per second, `Workers` the visits in flight, `MaxErrorRatio` the share of visits
   allowed to fail. Repeat the attribute for several profiles; the job names start with `Mix-`.
 - A `[User]` method is public, takes no parameters and returns `Task` or `ValueTask` (or their generic forms), so its
-  steps can be awaited. `Share` is from 1, the default, to 1,000,000.
+  steps can be awaited. `Share` is from 1, the default, to 1,000,000. A visit counts as one operation, so `OperationsPerInvoke` stays 1.
 - `[WorkerSetup]`, `WorkerLocal<T>`, `[GlobalSetup]` and `[Params]` work as in any load test. A worker is not tied
   to one user type: it makes whichever visit comes next. For the same reason, `[GlobalSetup]` and `[GlobalCleanup]`
   serve the whole mix: one with a `Target` that names a `[User]` method is refused.

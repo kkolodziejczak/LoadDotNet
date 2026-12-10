@@ -67,6 +67,9 @@ internal static class MixUsers
     private static IEnumerable<string> Problems(MethodInfo method, int share)
     {
         if (method.GetParameters().Length > 0) yield return $"has a [User] method, {method.Name}, that takes parameters; a visit takes none.";
+        // The mix is one case, whose results the engine scales by its first method's count alone.
+        if (method.GetCustomAttribute<UserAttribute>()!.OperationsPerInvoke is var operations and not 1)
+            yield return string.Create(CultureInfo.InvariantCulture, $"has a [User] method, {method.Name}, with OperationsPerInvoke = {operations}; a visit counts as one operation.");
         if (!IsAwaitable(method.ReturnType))
             yield return $"has a [User] method, {method.Name}, that returns {method.ReturnType.Name}; a visit returns Task or ValueTask, so its steps can be awaited.";
         if (share is < 1 or > UserType.MaxShare)
