@@ -53,7 +53,10 @@ public static class Load
     /// its data.
     /// </param>
     /// <param name="step">The step.</param>
-    /// <returns>What the step returned; what it threw is thrown again.</returns>
+    /// <returns>
+    /// What the step returned; what it threw is thrown again. The exceptions below, too, are thrown when the task is
+    /// awaited, not when the method is called.
+    /// </returns>
     /// <example>
     /// <code>
     /// await Load.Step("checkout", async () =&gt;
@@ -68,7 +71,10 @@ public static class Load
     public static Task<T> Step<T>(string name, Func<Task<T>> step) => WorkerState.Step(name, step);
 
     /// <inheritdoc cref="Step{T}(string, Func{Task{T}})"/>
-    /// <returns>The step; what it threw is thrown again.</returns>
+    /// <returns>
+    /// The step; what it threw is thrown again. The exceptions below, too, are thrown when the task is awaited, not when
+    /// the method is called.
+    /// </returns>
     public static Task Step(string name, Func<Task> step) => WorkerState.Step(name, step);
 
     /// <summary>

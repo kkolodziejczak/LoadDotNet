@@ -66,9 +66,9 @@ await Load.Step("checkout", async () =>
   returns fails the visit but not the step. A failed step is counted, not timed, and its visit fails with it, even when
   the visit catches what it threw. Steps around it fail with it; steps before, after and beside it count as they
   ended.
-- Steps with the same name count together, in one visit or across user types of the same name. Name a step by what it
-  does, such as `GET /orders/{id}`, not by its data: a worker takes up to 100 names, and a step with one more fails its
-  visit without running.
+- Steps with the same name count together within a user type, whether taken twice in one visit or in different
+  visits; each user type has its own rows. Name a step by what it does, such as `GET /orders/{id}`, not by its data: a
+  worker takes up to 100 names, and a step with one more fails its visit without running.
 - Steps work in any load test, not only a mix: a `[LoadTest]` method that takes steps gets a steps table too.
 - Outside a load test's worker, as in a micro-benchmark job, a step just runs.
 

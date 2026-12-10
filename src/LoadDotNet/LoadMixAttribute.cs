@@ -16,7 +16,8 @@ namespace LoadDotNet;
 /// <para>
 /// Filter the mix by its class (<c>--filter *ShopVisitors*</c>): its case is named after the first [User] method, not
 /// after "Mix". Other [Benchmark] methods of the class do not run in the mix; they run only under the class's other
-/// jobs, such as [SimpleJob].
+/// jobs, such as [SimpleJob]. A class with no [User] method has its first [Benchmark] method's case under the mix job,
+/// which fails with the reason.
 /// </para>
 /// </remarks>
 /// <example>
