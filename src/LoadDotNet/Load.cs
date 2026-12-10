@@ -41,9 +41,10 @@ public static class Load
     /// <summary>
     /// Runs one step of the call, such as one request of a visit, and times it on its own: the steps table after the
     /// summary shows each step apart from the call, and the time between steps, such as a <see cref="Pause"/>, counts
-    /// for none of them. A step fails, and is counted, not timed, when it throws or when the call fails through
-    /// <see cref="Fail"/> while it runs; the call fails with it, even when it catches what the step threw. Steps with the
-    /// same name are counted together. Outside a load test's worker, as in a micro-benchmark job, the step just runs.
+    /// for none of them. A step fails, and is counted, not timed, when it throws or when <see cref="Fail"/> is called
+    /// inside it, as do the steps around it, but not steps running beside it; the call fails with it, even when it
+    /// catches what the step threw. Steps with the same name are counted together. Outside a load test's worker, as in a
+    /// micro-benchmark job, the step just runs.
     /// </summary>
     /// <typeparam name="T">What the step returns.</typeparam>
     /// <param name="name">
@@ -55,8 +56,11 @@ public static class Load
     /// <returns>What the step returned; what it threw is thrown again.</returns>
     /// <example>
     /// <code>
-    /// using var response = await Load.Step("checkout", () =&gt; client.PostAsync("/checkout", cart));
-    /// if (!response.IsSuccessStatusCode) Load.Fail($"HTTP {(int)response.StatusCode}");
+    /// await Load.Step("checkout", async () =&gt;
+    /// {
+    ///     using var response = await client.PostAsync("/checkout", cart);
+    ///     if (!response.IsSuccessStatusCode) Load.Fail($"HTTP {(int)response.StatusCode}");
+    /// });
     /// </code>
     /// </example>
     /// <exception cref="ArgumentException">The name has no text: it is empty, white space or control characters.</exception>

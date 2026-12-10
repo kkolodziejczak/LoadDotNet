@@ -54,14 +54,18 @@ public class ShopVisitors
 `Load.Step(name, step)` runs one step of a visit and times it on its own:
 
 ```csharp
-using var response = await Load.Step("checkout", () => client.PostAsync(checkoutUri, cart));
-if (!response.IsSuccessStatusCode) Load.Fail($"HTTP {(int)response.StatusCode}");
+await Load.Step("checkout", async () =>
+{
+    using var response = await client.PostAsync(checkoutUri, cart);
+    if (!response.IsSuccessStatusCode) Load.Fail($"HTTP {(int)response.StatusCode}");
+});
 ```
 
 - It returns what the step returned, and throws what it threw.
-- A step fails when it throws, or when the visit calls `Load.Fail` while the step runs. A failed step is counted, not
-  timed, and its visit fails with it, even when the visit catches what it threw. Steps before and after it count as
-  they ended.
+- A step fails when it throws, or when `Load.Fail` is called inside it, as above; a `Load.Fail` after the step
+  returns fails the visit but not the step. A failed step is counted, not timed, and its visit fails with it, even when
+  the visit catches what it threw. Steps around it fail with it; steps before, after and beside it count as they
+  ended.
 - Steps with the same name count together, in one visit or across user types of the same name. Name a step by what it
   does, such as `GET /orders/{id}`, not by its data: a worker takes up to 100 names, and a step with one more fails its
   visit without running.

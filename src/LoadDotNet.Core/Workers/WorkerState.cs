@@ -17,6 +17,9 @@ public sealed class WorkerState
 {
     private static readonly AsyncLocal<WorkerState?> CurrentState = new();
 
+    /// <summary>The step this code runs inside, which follows it across awaits as the worker does; null outside any.</summary>
+    private static readonly AsyncLocal<RunningStep?> CurrentStep = new();
+
     /// <summary>The place of the last key first kept, counted across every worker.</summary>
     private static long _lastPlace;
 
@@ -32,9 +35,6 @@ public sealed class WorkerState
     private readonly HashSet<string> _stepNames = new(StringComparer.Ordinal);
     private Entry[] _values = [];
     private string? _failure;
-
-    /// <summary>How many times calls failed: a step fails when this changes while it runs, even after its call failed.</summary>
-    private int _failings;
     private List<StepRecord>? _steps;
     private TimeProvider? _time;
 
@@ -64,9 +64,10 @@ public sealed class WorkerState
         MarkFailed(reason);
     }
 
+    /// <summary>Fails the call, and the step this code runs inside with the steps around it, not steps running beside it.</summary>
     private void MarkFailed(string reason)
     {
-        Interlocked.Increment(ref _failings);
+        CurrentStep.Value?.Fail();
         Interlocked.CompareExchange(ref _failure, reason, null);
     }
 
@@ -137,9 +138,9 @@ public sealed class WorkerState
     /// <summary>
     /// Runs one step of the call the current worker is making, and times it on its own: the results show each step apart
     /// from the call, and the time between steps, such as a <see cref="Pause"/>, counts for none of them. A step fails,
-    /// and is counted, not timed, when it throws or when the call fails through <see cref="Fail"/> while it runs; the
-    /// call fails with it, even when it catches what the step threw. Outside a load phase, as in a setup or a
-    /// micro-benchmark, the step just runs.
+    /// and is counted, not timed, when it throws or when <see cref="Fail"/> is called inside it, as do the steps around
+    /// it, but not steps running beside it; the call fails with it, even when it catches what the step threw. Outside a
+    /// load phase, as in a setup or a micro-benchmark, the step just runs.
     /// </summary>
     /// <typeparam name="T">What the step returns.</typeparam>
     /// <param name="name">
@@ -172,7 +173,8 @@ public sealed class WorkerState
             return;
         }
         worker.TakeName(name);
-        var failings = Volatile.Read(ref worker._failings);
+        // Set inside this method, so it holds for the step's own flow and ends when this returns.
+        var running = CurrentStep.Value = new RunningStep(CurrentStep.Value);
         var started = time.GetTimestamp();
         try
         {
@@ -185,7 +187,7 @@ public sealed class WorkerState
             throw;
         }
         var nanoseconds = (long)((time.GetTimestamp() - started) * (1e9 / time.TimestampFrequency));
-        worker.Log(name, Volatile.Read(ref worker._failings) == failings ? nanoseconds : null);
+        worker.Log(name, running.Failed ? null : nanoseconds);
     }
     // Stryker restore Boolean
 
@@ -286,4 +288,18 @@ public sealed class WorkerState
     }
 
     private sealed record Entry(object Key, IStrongBox Box, long Place);
+
+    /// <summary>A step being run: whether it failed, and the step it runs inside, which fails with it.</summary>
+    private sealed class RunningStep(RunningStep? around)
+    {
+        private volatile bool _failed;
+
+        public bool Failed => _failed;
+
+        public void Fail()
+        {
+            _failed = true;
+            around?.Fail();
+        }
+    }
 }

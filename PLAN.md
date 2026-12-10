@@ -95,8 +95,8 @@ How G2.1 settled what the spike left open (branch `spike/g2-several-methods`, no
   BenchmarkDotNet would run it only in that method's case.
 - A worker takes up to 100 step names, so a name made from data fails visits instead of filling memory and the
   tables; error reasons are bounded the same way (64 kept). A step that throws fails its visit even if the visit
-  catches it, and a step fails when `Load.Fail` is called during it even after an earlier one, so the steps table and
-  the visits agree.
+  catches it, so the steps table and the visits agree. A step's failure follows its own async flow: `Load.Fail` inside
+  it fails it and the steps around it, never steps running beside it, whatever the visit did before.
 - The row is named `Mix` (the `[User]` attribute's description): BenchmarkDotNet names a case only from its method's
   attribute, so the class's name cannot be used. `--filter` matches the class, not a user method.
 - The steps table is printed after the summary by LoadDotNet's diagnoser and written by its exporter, which a summary
@@ -149,7 +149,7 @@ How G2.1 settled what the spike left open (branch `spike/g2-several-methods`, no
 - A mix is declared with attributes, `[LoadMix]` on the class and `[User(Share = n)]` on each visit, not in code;
   `[LoadMix]` carries the load settings itself, the same ones as `[LoadTest]` through a shared base class. Its steps
   show in a LoadDotNet table after the summary, not as summary columns.
-- A step fails when it throws or when its visit fails through `Load.Fail` while it runs; it is counted, not timed,
+- A step fails when it throws or when `Load.Fail` is called inside it; it is counted, not timed,
   and the visit fails with it. Each worker picks visits and pauses from its own seeded sequence.
 
 - The version is BenchmarkDotNet's: 0.15.8 depends on exactly 0.15.8, and our own fixes add a fourth number.

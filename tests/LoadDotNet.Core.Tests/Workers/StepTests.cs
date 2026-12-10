@@ -159,6 +159,45 @@ public class StepTests
     }
 
     [Fact]
+    public void A_step_that_fails_leaves_a_step_running_beside_it_timed()
+    {
+        var result = Run(new Workload.Async(async () =>
+        {
+            var thrown = WorkerState.Step("search", async () =>
+            {
+                await Task.Yield();
+                throw new InvalidOperationException("no index");
+            });
+            var failed = WorkerState.Step("cart", async () =>
+            {
+                await Task.Yield();
+                WorkerState.Current!.Fail("HTTP 503");
+            });
+            await Task.WhenAll(Step("page", HundredMicroseconds, yields: true), thrown.ContinueWith(_ => { }, TaskScheduler.Default), failed);
+        }));
+
+        Assert.Equal([("cart", result.Operations), ("page", 0), ("search", result.Operations)],
+            result.Steps.Select(row => (row.Step, row.Errors)).OrderBy(row => row.Step, StringComparer.Ordinal));
+        Assert.Equal(result.Operations, result.Steps.Single(row => row.Step == "page").LatencyNanoseconds.Count);
+    }
+
+    [Fact]
+    public void A_step_inside_a_step_that_fails_fails_the_step_around_it_too()
+    {
+        var result = Run(new Workload.Async(async () => await WorkerState.Step("checkout", async () =>
+        {
+            await Step("cart", HundredMicroseconds);
+            await WorkerState.Step("pay", () =>
+            {
+                WorkerState.Current!.Fail("Card declined.");
+                return Task.CompletedTask;
+            });
+        })));
+
+        Assert.Equal([("cart", 0), ("pay", result.Operations), ("checkout", result.Operations)], result.Steps.Select(row => (row.Step, row.Errors)));
+    }
+
+    [Fact]
     public void Steps_that_run_at_once_in_one_call_are_each_counted()
     {
         var result = Run(new Workload.Async(async () =>
