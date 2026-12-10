@@ -18,6 +18,8 @@ internal sealed class MeasuredWindow(IHost host) : ILoadPhaseObserver
     public void WindowOpening()
     {
         host.BeforeMainRun();
+        LoadDotNet.Spike.Mix.Reset();
+        LoadDotNet.Spike.Mix.Recording = true;
         _gcBefore = GcStats.ReadInitial();
         _threadingBefore = ThreadingStats.ReadInitial();
     }

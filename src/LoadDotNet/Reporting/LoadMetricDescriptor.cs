@@ -38,5 +38,15 @@ internal sealed class LoadMetricDescriptor : IMetricDescriptor
     public bool GetIsAvailable(Metric metric) => true;
 
     /// <summary>The descriptor of a known metric id; null for ids this version does not know.</summary>
-    public static LoadMetricDescriptor? For(string id) => ById.GetValueOrDefault(id);
+    public static LoadMetricDescriptor? For(string id) => ById.GetValueOrDefault(id) ?? Spike(id);
+
+    // SPIKE: a column per step metric, made from its id.
+    private static LoadMetricDescriptor? Spike(string id)
+    {
+        var parts = id.Split('.');
+        if (parts is not ["LoadDotNet", "Step" or "User", var name, var what]) return null;
+        var time = what != "Count";
+        return new LoadMetricDescriptor(new MetricDefinition(id, $"{name} {what}", $"{parts[1]} {name}: {what}",
+            time ? MetricUnit.Nanoseconds : MetricUnit.Count, false, 10 + (parts[1] == "User" ? 100 : 0) + (what == "P99" ? 2 : what == "P50" ? 1 : 0)));
+    }
 }

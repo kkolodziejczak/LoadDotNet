@@ -1,3 +1,4 @@
+#pragma warning disable RS0030 // SPIKE
 using LoadDotNet.Core.Workers;
 
 namespace LoadDotNet;
@@ -30,6 +31,11 @@ public static class Load
     /// Called outside a load test's worker, such as in a micro-benchmark job, where a failed call can only be reported by
     /// throwing; the message starts with the reason.
     /// </exception>
+    // SPIKE: a timed step of a visit, and an untimed pause.
+    public static Task Step(string name, Func<Task> step) => Spike.Mix.Step(name, step);
+
+    public static Task Pause(double seconds, double to) => Task.Delay(TimeSpan.FromSeconds(seconds + (Random.Shared.NextDouble() * (to - seconds))));
+
     public static void Fail(string reason)
     {
         if (!WorkerState.TryFailCurrent(reason))

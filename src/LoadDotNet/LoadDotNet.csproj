@@ -56,4 +56,5 @@
     </ItemGroup>
   </Target>
 
+  <PropertyGroup><NoWarn>$(NoWarn);RS0016;RS0026;CS1591;CS1572;CS1573</NoWarn></PropertyGroup><!-- SPIKE -->
 </Project>

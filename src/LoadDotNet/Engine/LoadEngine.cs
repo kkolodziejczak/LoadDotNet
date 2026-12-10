@@ -119,7 +119,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         }
         var runnable = parameters.WorkloadActionNoUnroll.Target!;
         _workers = new WorkerStates(settings.Workers);
-        var load = new LoadCase(WorkloadBinder.Bind(runnable), WorkerSetupMethod.Bind(runnable), _workers, settings);
+        var load = new LoadCase(Spike.Mix.Bind(runnable) ?? WorkloadBinder.Bind(runnable), WorkerSetupMethod.Bind(runnable), _workers, settings);
         Host.WriteLine($"// LoadDotNet: {settings.Describe()}");
         try
         {
@@ -170,6 +170,9 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         // Logged before the checks and handed to the host after them, so a failed case still shows why its calls failed,
         // and a report that cannot be written still leaves the verdict in the log.
         var report = LoadReport.From(result, OperationsPerInvoke);
+        Spike.Mix.Recording = false;
+        report = report with { Metrics = report.Metrics.Concat(Spike.Mix.Metrics()).ToDictionary() };
+        Host.WriteLine($"// LoadDotNet SPIKE: {Spike.Mix.Describe()}");
         Log(report);
         var failed = FailsTheCase(result, load.Settings);
         var handedOver = HandOver(report);
