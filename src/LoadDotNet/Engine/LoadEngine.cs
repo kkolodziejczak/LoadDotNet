@@ -11,6 +11,7 @@ using LoadDotNet.Core.Reporting;
 using LoadDotNet.Core.Running;
 using LoadDotNet.Core.Workers;
 using LoadDotNet.Core.Workloads;
+using LoadDotNet.Mixes;
 using LoadDotNet.Transport;
 using LoadDotNet.Validation;
 using Perfolizer.Mathematics.OutlierDetection;
@@ -95,14 +96,16 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     internal static bool CanRun(EngineParameters parameters, [NotNullWhen(true)] out LoadTestSettings? settings, [NotNullWhen(false)] out string? problem)
     {
         problem = !ProcessChannel.TryReadSettings(out settings, out var unreadable) ? unreadable
-            : settings.Problems().FirstOrDefault() ?? BenchmarkProblem(parameters);
+            : settings.Problems().FirstOrDefault() ?? BenchmarkProblem(parameters, settings);
         return problem is null;
     }
 
     /// <summary>Why the benchmark's own code cannot run under load, in its own terms; null when it can.</summary>
-    private static string? BenchmarkProblem(EngineParameters parameters)
+    private static string? BenchmarkProblem(EngineParameters parameters, LoadTestSettings settings)
     {
-        var problems = IterationHooks.AreUsedBy(parameters) ? [IterationHooks.Problem] : WorkerSetupMethod.Problems(parameters.WorkloadActionNoUnroll.Target!.GetType());
+        var runnable = parameters.WorkloadActionNoUnroll.Target!;
+        var problems = IterationHooks.AreUsedBy(parameters) ? [IterationHooks.Problem]
+            : WorkerSetupMethod.Problems(runnable.GetType()).Concat(MixUsers.Problems(runnable.GetType(), settings.IsMix));
         return problems.Select(problem => $"this benchmark {problem}").FirstOrDefault();
     }
 
@@ -119,7 +122,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         }
         var runnable = parameters.WorkloadActionNoUnroll.Target!;
         _workers = new WorkerStates(settings.Workers);
-        var load = new LoadCase(WorkloadBinder.Bind(runnable), WorkerSetupMethod.Bind(runnable), _workers, settings);
+        var load = new LoadCase(Phases(runnable, settings, _workers), WorkerSetupMethod.Bind(runnable), _workers, settings);
         Host.WriteLine($"// LoadDotNet: {settings.Describe()}");
         try
         {
@@ -129,6 +132,18 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         {
             DisposeValues(load.Workers);
         }
+    }
+
+    /// <summary>How the case makes a phase: of its [Benchmark] method, or of its class's [User] methods for a mix.</summary>
+    private static Func<LoadProfile, ILoadPhaseObserver?, LoadPhase> Phases(object runnable, LoadTestSettings settings, WorkerStates workers)
+    {
+        if (settings.IsMix)
+        {
+            var mix = MixBinder.Bind(runnable);
+            return (profile, observer) => LoadPhase.Of(mix, profile, observer: observer, workers: workers);
+        }
+        var workload = WorkloadBinder.Bind(runnable);
+        return (profile, observer) => new LoadPhase(workload, profile, observer: observer, workers: workers);
     }
 
     /// <summary>Reports why the case fails; BenchmarkDotNet then drops the case's numbers.</summary>
@@ -150,7 +165,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     /// disposed, or they would race them.
     /// </summary>
     private LoadPhaseResult? Run(LoadCase load, LoadProfile profile, ILoadPhaseObserver? observer) =>
-        SetUp(load) ? new LoadPhase(load.Workload, profile, observer: observer, workers: load.Workers).Run() : null;
+        SetUp(load) ? load.Phase(profile, observer).Run() : null;
 
     /// <summary>Runs [WorkerSetup] for each worker not set up yet; a setup that failed fails the case.</summary>
     private bool SetUp(LoadCase load)
@@ -215,11 +230,17 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         if (workers.DisposeValues() is { Count: > 0 } failures) Fail($"disposing WorkerLocal values failed: {Describe(failures)}");
     }
 
-    /// <summary>The numbers of the measured phase, and why calls failed, logged even when a limit then fails the case.</summary>
+    /// <summary>
+    /// The numbers of the measured phase, why calls failed, and the steps table, logged even when a limit then fails the
+    /// case. The table shows again after the summary when its config has LoadDotNet's diagnoser, which a joined summary
+    /// takes from its first class only.
+    /// </summary>
     private void Log(LoadReport report)
     {
         Host.WriteLine($"// LoadDotNet: {report.Describe()}");
         if (report.DescribeErrors() is { } errors) Host.WriteLine($"// LoadDotNet: errors: {errors}");
+        if (report.Steps.Count > 0) Host.WriteLine("// LoadDotNet: steps:");
+        foreach (var line in StepsTable.Lines(report.Steps)) Host.WriteLine($"// {line}");
     }
 
     /// <summary>
@@ -264,6 +285,6 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         return broken.Length > 0;
     }
 
-    /// <summary>What one case runs: its call, its worker setup if it has one, its workers' states, and its settings.</summary>
-    private sealed record LoadCase(Workload Workload, Workload? Setup, WorkerStates Workers, LoadTestSettings Settings);
+    /// <summary>What one case runs: its phases, its worker setup if it has one, its workers' states, and its settings.</summary>
+    private sealed record LoadCase(Func<LoadProfile, ILoadPhaseObserver?, LoadPhase> Phase, Workload? Setup, WorkerStates Workers, LoadTestSettings Settings);
 }

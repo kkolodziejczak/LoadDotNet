@@ -17,6 +17,21 @@ LoadDotNet.Core.Recording.LatencyHistogram.LatencyHistogram() -> void
 LoadDotNet.Core.Recording.LatencyHistogram.Max.get -> long
 LoadDotNet.Core.Recording.LatencyHistogram.Record(long value) -> void
 LoadDotNet.Core.Recording.LatencyHistogram.ValueAtPercentile(double percentile) -> long
+LoadDotNet.Core.Recording.StepResult
+LoadDotNet.Core.Recording.StepResult.<Clone>$() -> LoadDotNet.Core.Recording.StepResult!
+LoadDotNet.Core.Recording.StepResult.Count.get -> long
+LoadDotNet.Core.Recording.StepResult.Count.init -> void
+LoadDotNet.Core.Recording.StepResult.Deconstruct(out string? User, out string? Step, out long Count, out long Errors, out LoadDotNet.Core.Recording.LatencyHistogram! LatencyNanoseconds) -> void
+LoadDotNet.Core.Recording.StepResult.Equals(LoadDotNet.Core.Recording.StepResult? other) -> bool
+LoadDotNet.Core.Recording.StepResult.Errors.get -> long
+LoadDotNet.Core.Recording.StepResult.Errors.init -> void
+LoadDotNet.Core.Recording.StepResult.LatencyNanoseconds.get -> LoadDotNet.Core.Recording.LatencyHistogram!
+LoadDotNet.Core.Recording.StepResult.LatencyNanoseconds.init -> void
+LoadDotNet.Core.Recording.StepResult.Step.get -> string?
+LoadDotNet.Core.Recording.StepResult.Step.init -> void
+LoadDotNet.Core.Recording.StepResult.StepResult(string? User, string? Step, long Count, long Errors, LoadDotNet.Core.Recording.LatencyHistogram! LatencyNanoseconds) -> void
+LoadDotNet.Core.Recording.StepResult.User.get -> string?
+LoadDotNet.Core.Recording.StepResult.User.init -> void
 LoadDotNet.Core.Recording.TimelineSecond
 LoadDotNet.Core.Recording.TimelineSecond.Deconstruct(out long Operations, out long Successes, out long SuccessLatencyNanoseconds) -> void
 LoadDotNet.Core.Recording.TimelineSecond.Equals(LoadDotNet.Core.Recording.TimelineSecond other) -> bool
@@ -40,6 +55,8 @@ LoadDotNet.Core.Reporting.LoadReport.ErrorReasons.init -> void
 LoadDotNet.Core.Reporting.LoadReport.LoadReport(int Version, System.Collections.Generic.IReadOnlyDictionary<string!, double>! Metrics) -> void
 LoadDotNet.Core.Reporting.LoadReport.Metrics.get -> System.Collections.Generic.IReadOnlyDictionary<string!, double>!
 LoadDotNet.Core.Reporting.LoadReport.Metrics.init -> void
+LoadDotNet.Core.Reporting.LoadReport.Steps.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Reporting.StepReport!>!
+LoadDotNet.Core.Reporting.LoadReport.Steps.init -> void
 LoadDotNet.Core.Reporting.LoadReport.ToJson() -> string!
 LoadDotNet.Core.Reporting.LoadReport.Version.get -> int
 LoadDotNet.Core.Reporting.LoadReport.Version.init -> void
@@ -64,6 +81,26 @@ LoadDotNet.Core.Reporting.MetricUnit
 LoadDotNet.Core.Reporting.MetricUnit.Count = 0 -> LoadDotNet.Core.Reporting.MetricUnit
 LoadDotNet.Core.Reporting.MetricUnit.Nanoseconds = 2 -> LoadDotNet.Core.Reporting.MetricUnit
 LoadDotNet.Core.Reporting.MetricUnit.PerSecond = 1 -> LoadDotNet.Core.Reporting.MetricUnit
+LoadDotNet.Core.Reporting.StepReport
+LoadDotNet.Core.Reporting.StepReport.<Clone>$() -> LoadDotNet.Core.Reporting.StepReport!
+LoadDotNet.Core.Reporting.StepReport.Count.get -> long
+LoadDotNet.Core.Reporting.StepReport.Count.init -> void
+LoadDotNet.Core.Reporting.StepReport.Deconstruct(out string? User, out string? Step, out long Count, out long Errors, out double? P50, out double? P90, out double? P99) -> void
+LoadDotNet.Core.Reporting.StepReport.Equals(LoadDotNet.Core.Reporting.StepReport? other) -> bool
+LoadDotNet.Core.Reporting.StepReport.Errors.get -> long
+LoadDotNet.Core.Reporting.StepReport.Errors.init -> void
+LoadDotNet.Core.Reporting.StepReport.P50.get -> double?
+LoadDotNet.Core.Reporting.StepReport.P50.init -> void
+LoadDotNet.Core.Reporting.StepReport.P90.get -> double?
+LoadDotNet.Core.Reporting.StepReport.P90.init -> void
+LoadDotNet.Core.Reporting.StepReport.P99.get -> double?
+LoadDotNet.Core.Reporting.StepReport.P99.init -> void
+LoadDotNet.Core.Reporting.StepReport.Step.get -> string?
+LoadDotNet.Core.Reporting.StepReport.Step.init -> void
+LoadDotNet.Core.Reporting.StepReport.StepReport(string? User, string? Step, long Count, long Errors, double? P50, double? P90, double? P99) -> void
+LoadDotNet.Core.Reporting.StepReport.User.get -> string?
+LoadDotNet.Core.Reporting.StepReport.User.init -> void
+LoadDotNet.Core.Reporting.StepsTable
 LoadDotNet.Core.Running.ArrivalRate
 LoadDotNet.Core.Running.ArrivalRate.<Clone>$() -> LoadDotNet.Core.Running.ArrivalRate!
 LoadDotNet.Core.Running.ArrivalRate.ArrivalRate(double perSecond) -> void
@@ -89,6 +126,7 @@ LoadDotNet.Core.Running.LoadPhaseResult.Operations.get -> long
 LoadDotNet.Core.Running.LoadPhaseResult.OperationsPerSecond(long operationsPerInvoke) -> double
 LoadDotNet.Core.Running.LoadPhaseResult.RampUp.get -> System.TimeSpan
 LoadDotNet.Core.Running.LoadPhaseResult.SteadyOperations.get -> long
+LoadDotNet.Core.Running.LoadPhaseResult.Steps.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.StepResult!>!
 LoadDotNet.Core.Running.LoadPhaseResult.Timeline.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.TimelineSecond>!
 LoadDotNet.Core.Running.LoadPhaseResult.Window.get -> System.TimeSpan
 LoadDotNet.Core.Running.LoadProfile
@@ -123,6 +161,14 @@ LoadDotNet.Core.Workers.WorkerStates.DisposeValues() -> System.Collections.Gener
 LoadDotNet.Core.Workers.WorkerStates.MayBeInCalls.get -> bool
 LoadDotNet.Core.Workers.WorkerStates.SetUp(LoadDotNet.Core.Workloads.Workload! setup) -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.ErrorCount!>!
 LoadDotNet.Core.Workers.WorkerStates.WorkerStates(int count) -> void
+LoadDotNet.Core.Workloads.Mix
+LoadDotNet.Core.Workloads.Mix.Mix(System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Workloads.UserType!>! users) -> void
+LoadDotNet.Core.Workloads.Mix.Users.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Workloads.UserType!>!
+LoadDotNet.Core.Workloads.UserType
+LoadDotNet.Core.Workloads.UserType.Name.get -> string!
+LoadDotNet.Core.Workloads.UserType.Share.get -> int
+LoadDotNet.Core.Workloads.UserType.UserType(string! name, int share, System.Func<System.Threading.Tasks.ValueTask>! visit) -> void
+LoadDotNet.Core.Workloads.UserType.Visit.get -> System.Func<System.Threading.Tasks.ValueTask>!
 LoadDotNet.Core.Workloads.Workload
 LoadDotNet.Core.Workloads.Workload.Async
 LoadDotNet.Core.Workloads.Workload.Async.Async(System.Func<System.Threading.Tasks.ValueTask>! Call) -> void
@@ -140,12 +186,17 @@ LoadDotNet.Core.Workloads.Workload.Workload(LoadDotNet.Core.Workloads.Workload! 
 abstract LoadDotNet.Core.Thresholds.LoadThreshold.Check(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> string?
 abstract LoadDotNet.Core.Workloads.Workload.<Clone>$() -> LoadDotNet.Core.Workloads.Workload!
 const LoadDotNet.Core.Reporting.LoadMetrics.ErrorsId = "LoadDotNet.Errors" -> string!
-const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 3 -> int
+const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 4 -> int
 const LoadDotNet.Core.Reporting.LoadReport.MaxErrorReasons = 5 -> int
 const LoadDotNet.Core.Running.ArrivalRate.MaxPerSecond = 10000000 -> double
+const LoadDotNet.Core.Workloads.Mix.MaxUserTypes = 1000 -> int
+const LoadDotNet.Core.Workloads.UserType.MaxShare = 1000000 -> int
 override LoadDotNet.Core.Recording.ErrorCount.Equals(object? obj) -> bool
 override LoadDotNet.Core.Recording.ErrorCount.GetHashCode() -> int
 override LoadDotNet.Core.Recording.ErrorCount.ToString() -> string!
+override LoadDotNet.Core.Recording.StepResult.Equals(object? obj) -> bool
+override LoadDotNet.Core.Recording.StepResult.GetHashCode() -> int
+override LoadDotNet.Core.Recording.StepResult.ToString() -> string!
 override LoadDotNet.Core.Recording.TimelineSecond.GetHashCode() -> int
 override LoadDotNet.Core.Reporting.LoadReport.Equals(object? obj) -> bool
 override LoadDotNet.Core.Reporting.LoadReport.GetHashCode() -> int
@@ -153,6 +204,9 @@ override LoadDotNet.Core.Reporting.LoadReport.ToString() -> string!
 override LoadDotNet.Core.Reporting.MetricDefinition.Equals(object? obj) -> bool
 override LoadDotNet.Core.Reporting.MetricDefinition.GetHashCode() -> int
 override LoadDotNet.Core.Reporting.MetricDefinition.ToString() -> string!
+override LoadDotNet.Core.Reporting.StepReport.Equals(object? obj) -> bool
+override LoadDotNet.Core.Reporting.StepReport.GetHashCode() -> int
+override LoadDotNet.Core.Reporting.StepReport.ToString() -> string!
 override LoadDotNet.Core.Running.ArrivalRate.Equals(object? obj) -> bool
 override LoadDotNet.Core.Running.ArrivalRate.GetHashCode() -> int
 override LoadDotNet.Core.Running.ArrivalRate.ToString() -> string!
@@ -178,6 +232,8 @@ override sealed LoadDotNet.Core.Workloads.Workload.Async.Equals(LoadDotNet.Core.
 override sealed LoadDotNet.Core.Workloads.Workload.Sync.Equals(LoadDotNet.Core.Workloads.Workload? other) -> bool
 static LoadDotNet.Core.Recording.ErrorCount.operator !=(LoadDotNet.Core.Recording.ErrorCount? left, LoadDotNet.Core.Recording.ErrorCount? right) -> bool
 static LoadDotNet.Core.Recording.ErrorCount.operator ==(LoadDotNet.Core.Recording.ErrorCount? left, LoadDotNet.Core.Recording.ErrorCount? right) -> bool
+static LoadDotNet.Core.Recording.StepResult.operator !=(LoadDotNet.Core.Recording.StepResult? left, LoadDotNet.Core.Recording.StepResult? right) -> bool
+static LoadDotNet.Core.Recording.StepResult.operator ==(LoadDotNet.Core.Recording.StepResult? left, LoadDotNet.Core.Recording.StepResult? right) -> bool
 static LoadDotNet.Core.Recording.TimelineSecond.operator !=(LoadDotNet.Core.Recording.TimelineSecond left, LoadDotNet.Core.Recording.TimelineSecond right) -> bool
 static LoadDotNet.Core.Recording.TimelineSecond.operator ==(LoadDotNet.Core.Recording.TimelineSecond left, LoadDotNet.Core.Recording.TimelineSecond right) -> bool
 static LoadDotNet.Core.Reporting.LoadMetrics.All.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Reporting.MetricDefinition!>!
@@ -188,11 +244,18 @@ static LoadDotNet.Core.Reporting.LoadReport.operator !=(LoadDotNet.Core.Reportin
 static LoadDotNet.Core.Reporting.LoadReport.operator ==(LoadDotNet.Core.Reporting.LoadReport? left, LoadDotNet.Core.Reporting.LoadReport? right) -> bool
 static LoadDotNet.Core.Reporting.MetricDefinition.operator !=(LoadDotNet.Core.Reporting.MetricDefinition? left, LoadDotNet.Core.Reporting.MetricDefinition? right) -> bool
 static LoadDotNet.Core.Reporting.MetricDefinition.operator ==(LoadDotNet.Core.Reporting.MetricDefinition? left, LoadDotNet.Core.Reporting.MetricDefinition? right) -> bool
+static LoadDotNet.Core.Reporting.StepReport.operator !=(LoadDotNet.Core.Reporting.StepReport? left, LoadDotNet.Core.Reporting.StepReport? right) -> bool
+static LoadDotNet.Core.Reporting.StepReport.operator ==(LoadDotNet.Core.Reporting.StepReport? left, LoadDotNet.Core.Reporting.StepReport? right) -> bool
+static LoadDotNet.Core.Reporting.StepsTable.Lines(System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Reporting.StepReport!>! steps) -> System.Collections.Generic.IReadOnlyList<string!>!
 static LoadDotNet.Core.Running.ArrivalRate.operator !=(LoadDotNet.Core.Running.ArrivalRate? left, LoadDotNet.Core.Running.ArrivalRate? right) -> bool
 static LoadDotNet.Core.Running.ArrivalRate.operator ==(LoadDotNet.Core.Running.ArrivalRate? left, LoadDotNet.Core.Running.ArrivalRate? right) -> bool
+static LoadDotNet.Core.Running.LoadPhase.Of(LoadDotNet.Core.Workloads.Mix! mix, LoadDotNet.Core.Running.LoadProfile! profile, System.TimeProvider? time = null, LoadDotNet.Core.Running.ILoadPhaseObserver? observer = null, LoadDotNet.Core.Workers.WorkerStates? workers = null) -> LoadDotNet.Core.Running.LoadPhase!
 static LoadDotNet.Core.Running.LoadProfile.operator !=(LoadDotNet.Core.Running.LoadProfile? left, LoadDotNet.Core.Running.LoadProfile? right) -> bool
 static LoadDotNet.Core.Running.LoadProfile.operator ==(LoadDotNet.Core.Running.LoadProfile? left, LoadDotNet.Core.Running.LoadProfile? right) -> bool
 static LoadDotNet.Core.Workers.WorkerState.Current.get -> LoadDotNet.Core.Workers.WorkerState?
+static LoadDotNet.Core.Workers.WorkerState.Pause(System.TimeSpan shortest, System.TimeSpan longest) -> System.Threading.Tasks.Task!
+static LoadDotNet.Core.Workers.WorkerState.Step(string! name, System.Func<System.Threading.Tasks.Task!>! step) -> System.Threading.Tasks.Task!
+static LoadDotNet.Core.Workers.WorkerState.Step<T>(string! name, System.Func<System.Threading.Tasks.Task<T>!>! step) -> System.Threading.Tasks.Task<T>!
 static LoadDotNet.Core.Workers.WorkerState.TryFailCurrent(string! reason) -> bool
 static LoadDotNet.Core.Workloads.Workload.Async.operator !=(LoadDotNet.Core.Workloads.Workload.Async? left, LoadDotNet.Core.Workloads.Workload.Async? right) -> bool
 static LoadDotNet.Core.Workloads.Workload.Async.operator ==(LoadDotNet.Core.Workloads.Workload.Async? left, LoadDotNet.Core.Workloads.Workload.Async? right) -> bool

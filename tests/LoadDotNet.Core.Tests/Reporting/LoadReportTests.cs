@@ -3,6 +3,7 @@ using LoadDotNet.Core.Recording;
 using LoadDotNet.Core.Reporting;
 using LoadDotNet.Core.Running;
 using LoadDotNet.Core.Tests.TestDoubles;
+using LoadDotNet.Core.Workers;
 using LoadDotNet.Core.Workloads;
 
 namespace LoadDotNet.Core.Tests.Reporting;
@@ -137,7 +138,7 @@ public class LoadReportTests
     [Fact]
     public void A_reader_ignores_what_it_does_not_know()
     {
-        const string withUnknownParts = """{"Version":3,"Metrics":{"LoadDotNet.P50":5,"LoadDotNet.Future":1},"Timeline":[1,2]}""";
+        const string withUnknownParts = """{"Version":4,"Metrics":{"LoadDotNet.P50":5,"LoadDotNet.Future":1},"Timeline":[1,2]}""";
 
         Assert.True(LoadReport.TryParse(withUnknownParts, out var read));
         Assert.Equal(5, read.Metrics["LoadDotNet.P50"]);
@@ -200,8 +201,51 @@ public class LoadReportTests
     [Fact]
     public void A_report_that_lists_no_reasons_reads_as_one_with_none()
     {
-        Assert.True(LoadReport.TryParse("""{"Version":3,"Metrics":{"LoadDotNet.Errors":0}}""", out var read));
+        Assert.True(LoadReport.TryParse("""{"Version":4,"Metrics":{"LoadDotNet.Errors":0}}""", out var read));
         Assert.Empty(read.ErrorReasons);
+        Assert.Empty(read.Steps);
+    }
+
+    [Fact]
+    public void The_steps_table_survives_the_trip_through_json()
+    {
+        var report = LoadReport.From(Visits(), operationsPerInvoke: 1);
+
+        Assert.True(LoadReport.TryParse(report.ToJson(), out var read));
+        Assert.Equal(report.Steps, read.Steps);
+    }
+
+    [Fact]
+    public void A_steps_row_has_the_percentiles_of_what_succeeded_and_none_when_nothing_did()
+    {
+        var report = LoadReport.From(Visits(), operationsPerInvoke: 1);
+
+        Assert.Equal(
+        [
+            new StepReport("reader", null, 10_000, 10_000, null, null, null),
+            new StepReport("reader", "page", 10_000, 0, 100_000, 100_000, 100_000),
+            new StepReport("reader", "pay", 10_000, 10_000, null, null, null),
+        ], report.Steps);
+    }
+
+    /// <summary>One second of visits of one user type, each a "page" step of 100 µs and a "pay" step that fails the visit.</summary>
+    private static LoadPhaseResult Visits()
+    {
+        var time = new ManualTime();
+        var mix = new Mix([new UserType("reader", 1, async () =>
+        {
+            await WorkerState.Step("page", () =>
+            {
+                time.Advance(HundredMicroseconds);
+                return Task.CompletedTask;
+            });
+            await WorkerState.Step("pay", () =>
+            {
+                WorkerState.Current!.Fail("declined");
+                return Task.CompletedTask;
+            });
+        })]);
+        return LoadPhase.Of(mix, new LoadProfile(1, TimeSpan.FromSeconds(1)), time).Run(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -244,10 +288,13 @@ public class LoadReportTests
     [InlineData("""{"Metrics":{"LoadDotNet.P50":"fast"}}""")]
     [InlineData("""{"Version":1,"Metrics":{"LoadDotNet.Errors":0}}""")]
     [InlineData("""{"Version":2,"Metrics":{"LoadDotNet.Errors":0}}""")]
-    [InlineData("""{"Version":4,"Metrics":{"LoadDotNet.Errors":0}}""")]
-    [InlineData("""{"Version":3,"Metrics":{"LoadDotNet.Errors":0},"ErrorReasons":null}""")]
-    [InlineData("""{"Version":3,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[null]}""")]
-    [InlineData("""{"Version":3,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[{"Count":1}]}""")]
+    [InlineData("""{"Version":3,"Metrics":{"LoadDotNet.Errors":0}}""")]
+    [InlineData("""{"Version":5,"Metrics":{"LoadDotNet.Errors":0}}""")]
+    [InlineData("""{"Version":4,"Metrics":{"LoadDotNet.Errors":0},"ErrorReasons":null}""")]
+    [InlineData("""{"Version":4,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[null]}""")]
+    [InlineData("""{"Version":4,"Metrics":{"LoadDotNet.Errors":1},"ErrorReasons":[{"Count":1}]}""")]
+    [InlineData("""{"Version":4,"Metrics":{"LoadDotNet.Errors":0},"Steps":null}""")]
+    [InlineData("""{"Version":4,"Metrics":{"LoadDotNet.Errors":0},"Steps":[null]}""")]
     public void Unreadable_input_is_reported_not_thrown(string? json) =>
         Assert.False(LoadReport.TryParse(json, out _));
 

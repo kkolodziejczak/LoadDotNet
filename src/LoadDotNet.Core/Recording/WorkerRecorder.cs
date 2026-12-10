@@ -11,6 +11,7 @@ internal sealed class WorkerRecorder
     private readonly long[] _operations;
     private readonly long[] _successes;
     private readonly long[] _successLatency;
+    private readonly OrderedDictionary<(int User, string? Step), StepTally> _steps = [];
 
     /// <param name="seconds">Seconds of the window, rounded up: every call starts inside one of them.</param>
     /// <param name="ticksPerSecond">Frequency of the clock the start times come from.</param>
@@ -50,6 +51,31 @@ internal sealed class WorkerRecorder
         _successes[second]++;
         _successLatency[second] += latencyNanoseconds;
         Latency.Record(latencyNanoseconds);
+    }
+
+    /// <summary>The steps and visits recorded, in the order each was first seen.</summary>
+    public IEnumerable<StepTally> Steps => _steps.Values;
+
+    /// <summary>Records a visit of a mix as one of its user type.</summary>
+    /// <param name="user">Which user type made it.</param>
+    /// <param name="latencyNanoseconds">How long it took; null when it failed.</param>
+    public void RecordVisit(int user, long? latencyNanoseconds) => Tally(user, null).Add(latencyNanoseconds);
+
+    /// <summary>Records the steps a call took.</summary>
+    /// <param name="user">Which user type made the call; 0 for a workload that is not a mix.</param>
+    /// <param name="steps">The steps.</param>
+    public void RecordSteps(int user, StepRecord[] steps)
+    {
+        foreach (var step in steps) Tally(user, step.Name).Add(step.LatencyNanoseconds);
+    }
+
+    /// <summary>The tally of a step, made when first seen.</summary>
+    private StepTally Tally(int user, string? step)
+    {
+        if (_steps.TryGetValue((user, step), out var tally)) return tally;
+        var first = new StepTally(user, step);
+        _steps.Add((user, step), first);
+        return first;
     }
 
     public TimelineSecond Second(int second) => new(_operations[second], _successes[second], _successLatency[second]);

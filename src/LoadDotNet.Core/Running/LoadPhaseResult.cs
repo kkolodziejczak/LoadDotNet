@@ -6,8 +6,9 @@ namespace LoadDotNet.Core.Running;
 public sealed class LoadPhaseResult
 {
     private LoadPhaseResult(TimeSpan window, TimeSpan rampUp, TimeSpan elapsed, int abandonedWorkers, long? offered, long? dropped, long errors,
-        IReadOnlyList<ErrorCount> errorReasons, long steadyOperations, LatencyHistogram latency, TimelineSecond[] timeline)
+        IReadOnlyList<ErrorCount> errorReasons, long steadyOperations, LatencyHistogram latency, TimelineSecond[] timeline, IReadOnlyList<StepResult> steps)
     {
+        Steps = steps;
         Offered = offered;
         Dropped = dropped;
         Window = window;
@@ -67,18 +68,43 @@ public sealed class LoadPhaseResult
     /// <summary>One entry per second of the window, by the second each call was due in.</summary>
     public IReadOnlyList<TimelineSecond> Timeline { get; }
 
+    /// <summary>
+    /// The steps the calls took, each across every worker, and for a mix each user type's whole visits: by user type
+    /// in the mix's order, the whole visit first, then the steps in the order they were first seen. Empty for a
+    /// workload that is not a mix and took no step.
+    /// </summary>
+    public IReadOnlyList<StepResult> Steps { get; }
+
     /// <summary>Operations per second across all workers after the ramp-up, failed calls included.</summary>
     /// <param name="operationsPerInvoke">Operations one call performs; at least 1.</param>
     public double OperationsPerSecond(long operationsPerInvoke) => SteadyOperations * operationsPerInvoke / (Window - RampUp).TotalSeconds;
 
-    internal static LoadPhaseResult Merge(WorkerRecorder[] recorders, int abandonedWorkers, long? offered, long? dropped, LoadProfile profile, TimeSpan elapsed)
+    internal static LoadPhaseResult Merge(WorkerRecorder[] recorders, string[]? userNames, int abandonedWorkers, long? offered, long? dropped, LoadProfile profile, TimeSpan elapsed)
     {
-        var latency = new LatencyHistogram();
-        foreach (var recorder in recorders) latency.Add(recorder.Latency);
+        var latency = Merge(recorders.Select(recorder => recorder.Latency));
         var seconds = (int)Math.Ceiling(profile.Duration.TotalSeconds);
         var timeline = Enumerable.Range(0, seconds).Select(second => SumOfSecond(recorders, second)).ToArray();
         return new LoadPhaseResult(profile.Duration, profile.RampUp, elapsed, abandonedWorkers, offered, dropped, recorders.Sum(recorder => recorder.Errors),
-            ErrorTally.Merge([.. recorders.Select(recorder => recorder.ErrorReasons)]), recorders.Sum(recorder => recorder.SteadyOperations), latency, timeline);
+            ErrorTally.Merge([.. recorders.Select(recorder => recorder.ErrorReasons)]), recorders.Sum(recorder => recorder.SteadyOperations), latency, timeline,
+            MergeSteps(recorders, userNames));
+    }
+
+    private static StepResult[] MergeSteps(WorkerRecorder[] recorders, string[]? userNames) =>
+    [
+        .. recorders
+            .SelectMany(recorder => recorder.Steps)
+            .GroupBy(tally => (tally.User, tally.Step))
+            .OrderBy(same => same.Key.User)
+            .ThenBy(same => same.Key.Step is not null)
+            .Select(same => new StepResult(userNames?[same.Key.User], same.Key.Step, same.Sum(tally => tally.Count), same.Sum(tally => tally.Errors),
+                Merge(same.Select(tally => tally.Latency)))),
+    ];
+
+    private static LatencyHistogram Merge(IEnumerable<LatencyHistogram> histograms)
+    {
+        var merged = new LatencyHistogram();
+        foreach (var histogram in histograms) merged.Add(histogram);
+        return merged;
     }
 
     private static TimelineSecond SumOfSecond(WorkerRecorder[] recorders, int second) =>

@@ -45,13 +45,20 @@ BenchmarkDotNet prints `NA` when a column does not apply to a row, and `-` when 
   `LoadDotNet: the report could not be written to …`.
 - Very fast methods can also show `p50` as `-`. On Windows, a clock tick is 100 ns, so calls shorter than 100 ns measure as zero.
 
+## A mix and its steps
+
+A [mix](mixes.md) shows as one row, `Mix`, timed per visit with its pauses. Its steps, and the steps of any load test
+that takes them with `Load.Step`, are in a steps table after the summary and in `{class}-report-steps.csv`; see
+[reading a mix](mixes.md#reading-a-mix).
+
 ## `EngineFactory`
 
-BenchmarkDotNet displays the `EngineFactory` column whenever jobs use different engine settings. LoadDotNet prints each load job's settings there using the same property names as `[LoadTest]`, for example `Workers=4, TargetRps=10000, DurationSeconds=5, WarmupSeconds=1, RampUpSeconds=2` (or `Workers=16` when every other setting is at its default). That makes exported CSV, JSON, and Markdown tables self-describing even when you give jobs short custom names like `Smoke`.
+BenchmarkDotNet displays the `EngineFactory` column whenever jobs use different engine settings. LoadDotNet prints each load job's settings there using the same property names as `[LoadTest]`, for example `Workers=4, TargetRps=10000, DurationSeconds=5, WarmupSeconds=1, RampUpSeconds=2` (or `Workers=16` when every other setting is at its default), after `Mix: ` for a [mix](mixes.md). That makes exported CSV, JSON, and Markdown tables self-describing even when you give jobs short custom names like `Smoke`.
 
 ## The console log lines
 
-For each load case, LoadDotNet writes a summary line to the benchmark console log before checking limits:
+For each load case, LoadDotNet writes a summary line to the benchmark console log before checking limits, and after
+it the steps table when calls took steps:
 
 ```text
 // LoadDotNet: Ops/s 10,000, p50 100.351 µs, p90 100.863 µs, p99 101.375 µs, Max 549 µs, Errors 0, Dropped 0

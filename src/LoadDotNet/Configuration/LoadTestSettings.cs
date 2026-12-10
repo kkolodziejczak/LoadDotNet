@@ -5,7 +5,7 @@ using LoadDotNet.Core.Thresholds;
 namespace LoadDotNet.Configuration;
 
 /// <summary>
-/// One load profile, as [LoadTest] sets it. The defaults here are the attribute's defaults. Values come from user
+/// One load profile, as [LoadTest] or [LoadMix] sets it. The defaults here are the attribute's defaults. Values come from user
 /// code unchecked: <see cref="Problems"/> lists what is wrong before anything runs.
 /// </summary>
 internal sealed record LoadTestSettings
@@ -20,6 +20,9 @@ internal sealed record LoadTestSettings
     /// <summary>Each worker keeps three counters per second of the window: 24 bytes.</summary>
     private const double TimelineBytesPerWorkerSecond = 24;
     private const double MaxTimelineBytes = 1L << 30;
+
+    /// <summary>Whether the profile runs a mix of [User] methods ([LoadMix]) rather than one [Benchmark] method.</summary>
+    public bool IsMix { get; init; }
 
     public int Workers { get; init; } = Environment.ProcessorCount;
 
@@ -53,19 +56,20 @@ internal sealed record LoadTestSettings
 
     /// <summary>
     /// "Load-16w", or "Load-2000rps-16w" for the open model, plus every timing setting that differs from its default:
-    /// "Load-16w-30s".
+    /// "Load-16w-30s". A mix starts with "Mix-" instead.
     /// </summary>
     public string DefaultJobName() => string.Create(CultureInfo.InvariantCulture,
-        $"Load-{(TargetRps > 0 ? TargetRps.ToString(CultureInfo.InvariantCulture) + "rps-" : "")}{Workers}w{Suffix(DurationSeconds, Default.DurationSeconds, "s")}{Suffix(WarmupSeconds, Default.WarmupSeconds, "s-warmup")}{Suffix(DrainTimeoutSeconds, Default.DrainTimeoutSeconds, "s-drain")}{Suffix(RampUpSeconds, Default.RampUpSeconds, "s-ramp")}");
+        $"{(IsMix ? "Mix" : "Load")}-{(TargetRps > 0 ? TargetRps.ToString(CultureInfo.InvariantCulture) + "rps-" : "")}{Workers}w{Suffix(DurationSeconds, Default.DurationSeconds, "s")}{Suffix(WarmupSeconds, Default.WarmupSeconds, "s-warmup")}{Suffix(DrainTimeoutSeconds, Default.DrainTimeoutSeconds, "s-drain")}{Suffix(RampUpSeconds, Default.RampUpSeconds, "s-ramp")}");
 
     private static string Suffix(double value, double defaultValue, string unit) =>
         value == defaultValue ? "" : string.Create(CultureInfo.InvariantCulture, $"-{value}{unit}");
 
     /// <summary>
     /// The workers and every setting that differs from its default, as the attribute spells them:
-    /// "Workers=16, DurationSeconds=30, MaxP99Milliseconds=5". Two profiles describe alike only when they run alike.
+    /// "Workers=16, DurationSeconds=30, MaxP99Milliseconds=5", after "Mix: " for a mix. Two profiles describe alike
+    /// only when they run alike.
     /// </summary>
-    public string Describe() => string.Join(", ", Entries()
+    public string Describe() => (IsMix ? "Mix: " : "") + string.Join(", ", Entries()
         .Where(entry => entry.Name == nameof(Workers) || !Equals(entry.Value, entry.DefaultValue))
         .Select(entry => string.Create(CultureInfo.InvariantCulture, $"{entry.Name}={entry.Value}")));
 
