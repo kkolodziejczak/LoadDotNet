@@ -52,5 +52,33 @@ internal sealed class WorkerRecorder
         Latency.Record(latencyNanoseconds);
     }
 
+    /// <summary>The steps and visits recorded, in the order each was first seen.</summary>
+    public IReadOnlyList<StepTally> Steps => _steps;
+
+    private readonly List<StepTally> _steps = [];
+    private readonly Dictionary<(int User, string? Step), StepTally> _stepsByKey = [];
+
+    /// <summary>Records a visit of a mix as one of its user type.</summary>
+    /// <param name="user">Which user type made it.</param>
+    /// <param name="latencyNanoseconds">How long it took; null when it failed.</param>
+    public void RecordVisit(int user, long? latencyNanoseconds) => Tally(user, null).Add(latencyNanoseconds);
+
+    /// <summary>Records the steps a call took.</summary>
+    /// <param name="user">Which user type made the call; 0 for a workload that is not a mix.</param>
+    /// <param name="steps">The steps.</param>
+    public void RecordSteps(int user, StepRecord[] steps)
+    {
+        foreach (var step in steps) Tally(user, step.Name).Add(step.LatencyNanoseconds);
+    }
+
+    private StepTally Tally(int user, string? step)
+    {
+        if (_stepsByKey.TryGetValue((user, step), out var tally)) return tally;
+        tally = new StepTally(user, step);
+        _stepsByKey.Add((user, step), tally);
+        _steps.Add(tally);
+        return tally;
+    }
+
     public TimelineSecond Second(int second) => new(_operations[second], _successes[second], _successLatency[second]);
 }

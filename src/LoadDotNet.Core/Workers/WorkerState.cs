@@ -21,10 +21,18 @@ public sealed class WorkerState
     private static long _lastPlace;
 
     private readonly Lock _adding = new();
+    private readonly Lock _stepping = new();
+    private readonly Random _random;
     private Entry[] _values = [];
     private string? _failure;
+    private List<StepRecord>? _steps;
+    private TimeProvider? _time;
 
-    internal WorkerState(int index) => Index = index;
+    internal WorkerState(int index)
+    {
+        Index = index;
+        _random = new Random(index);
+    }
 
     /// <summary>The state of the worker this code runs for; null outside a load test's worker.</summary>
     public static WorkerState? Current => CurrentState.Value;
@@ -63,10 +71,12 @@ public sealed class WorkerState
         return false;
     }
 
-    private static void ThrowIfNoText(string reason)
+    private static void ThrowIfNoText(string reason) => ThrowIfNoText(reason, nameof(reason), "A reason");
+
+    private static void ThrowIfNoText(string text, string parameter, string what)
     {
-        ArgumentNullException.ThrowIfNull(reason);
-        if (!ErrorTally.HasText(reason)) throw new ArgumentException("A reason needs some text, not only white space or control characters.", nameof(reason));
+        ArgumentNullException.ThrowIfNull(text, parameter);
+        if (!ErrorTally.HasText(text)) throw new ArgumentException($"{what} needs some text, not only white space or control characters.", parameter);
     }
 
     /// <summary>Finds the value this worker keeps for a key.</summary>
@@ -108,8 +118,97 @@ public sealed class WorkerState
         return null;
     }
 
+    /// <summary>
+    /// Runs one step of the call this worker is making, and times it on its own: the results show each step apart from
+    /// the call, and the time between steps, such as a <see cref="Pause"/>, counts for none of them. A step fails, and
+    /// is counted, not timed, when it throws or when the call fails through <see cref="Fail"/> while it runs; the
+    /// call fails with it. Outside a load phase, as in a setup, the step just runs.
+    /// </summary>
+    /// <typeparam name="T">What the step returns.</typeparam>
+    /// <param name="name">How the results name the step; some text. Steps with the same name are counted together.</param>
+    /// <param name="step">The step.</param>
+    /// <returns>What the step returned; what it threw is thrown again.</returns>
+    public async Task<T> Step<T>(string name, Func<Task<T>> step)
+    {
+        ThrowIfNoText(name, nameof(name), "A step's name");
+        ArgumentNullException.ThrowIfNull(step);
+        if (_time is not { } time) return await step().ConfigureAwait(false);
+        var failedBefore = Volatile.Read(ref _failure) is not null;
+        var started = time.GetTimestamp();
+        try
+        {
+            var result = await step().ConfigureAwait(false);
+            var nanoseconds = (long)((time.GetTimestamp() - started) * (1e9 / time.TimestampFrequency));
+            Log(name, failedBefore || Volatile.Read(ref _failure) is null ? nanoseconds : null);
+            return result;
+        }
+        catch
+        {
+            Log(name, null);
+            throw;
+        }
+    }
+
+    /// <inheritdoc cref="Step{T}"/>
+    public Task Step(string name, Func<Task> step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return Step(name, async () =>
+        {
+            await step().ConfigureAwait(false);
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// Waits for a time picked at random from <paramref name="shortest"/> to <paramref name="longest"/>, as a user
+    /// reading a page does. It is not timed as a step, but it is part of the visit, and a visit still pausing when the
+    /// window ends is waited for like any other call. Each worker picks from its own seeded sequence.
+    /// </summary>
+    /// <param name="shortest">The shortest wait; zero or more.</param>
+    /// <param name="longest">The longest wait; at least <paramref name="shortest"/>.</param>
+    public Task Pause(TimeSpan shortest, TimeSpan longest)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(shortest, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(longest, shortest);
+        double fraction;
+        lock (_stepping) fraction = _random.NextDouble();
+        return Task.Delay(shortest + ((longest - shortest) * fraction), _time ?? TimeProvider.System);
+    }
+
+    /// <summary>Picks a number from 0 to <paramref name="below"/> minus 1 from this worker's seeded sequence.</summary>
+    internal int Pick(int below)
+    {
+        lock (_stepping) return _random.Next(below);
+    }
+
+    private void Log(string name, long? latencyNanoseconds)
+    {
+        lock (_stepping) (_steps ??= []).Add(new StepRecord(name, latencyNanoseconds));
+    }
+
+    /// <summary>The steps logged since the last time they were taken, and forgets them.</summary>
+    internal StepRecord[] TakeSteps()
+    {
+        // A call that took no step pays one read, not a lock; one that did logged its steps before it returned.
+        if (Volatile.Read(ref _steps) is null) return [];
+        lock (_stepping)
+        {
+            if (_steps is not { Count: > 0 } steps) return [];
+            _steps = null;
+            return [.. steps];
+        }
+    }
+
     /// <summary>Makes this the state of the code that runs from here on, until the calling method returns.</summary>
     internal void MakeCurrent() => CurrentState.Value = this;
+
+    /// <summary>As <see cref="MakeCurrent()"/>, for the calls of a load phase: their steps are timed on its clock.</summary>
+    internal void MakeCurrent(TimeProvider time)
+    {
+        _time = time;
+        MakeCurrent();
+    }
 
     /// <summary>
     /// Why the call that just returned failed, or null: the reason it gave, else what it threw. The exception is read

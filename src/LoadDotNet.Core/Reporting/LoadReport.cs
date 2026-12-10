@@ -17,15 +17,18 @@ public sealed record LoadReport(int Version, IReadOnlyDictionary<string, double>
 {
     /// <summary>
     /// The format version this build writes. Version 2 added <see cref="ErrorReasons"/>; version 3, counts that are lower
-    /// bounds (<see cref="ErrorCount.AtLeast"/>).
+    /// bounds (<see cref="ErrorCount.AtLeast"/>); version 4, <see cref="Steps"/>.
     /// </summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>How many reasons for errors a report keeps.</summary>
     public const int MaxErrorReasons = 5;
 
     /// <summary>The most common reasons for errors, most common first; at most <see cref="MaxErrorReasons"/>.</summary>
     public IReadOnlyList<ErrorCount> ErrorReasons { get; init; } = [];
+
+    /// <summary>The steps table: one row per step, and for a mix per user type's whole visit (see <see cref="LoadPhaseResult.Steps"/>).</summary>
+    public IReadOnlyList<StepReport> Steps { get; init; } = [];
 
     /// <summary>Measures every metric of <see cref="LoadMetrics.All"/> on a phase result.</summary>
     /// <param name="result">The measured phase.</param>
@@ -37,6 +40,7 @@ public sealed record LoadReport(int Version, IReadOnlyDictionary<string, double>
         return new LoadReport(CurrentVersion, new Dictionary<string, double>(LoadMetrics.Measure(result, operationsPerInvoke)))
         {
             ErrorReasons = [.. result.ErrorReasons.Take(MaxErrorReasons)],
+            Steps = [.. result.Steps.Select(StepReport.From)],
         };
     }
 
@@ -89,8 +93,8 @@ public sealed record LoadReport(int Version, IReadOnlyDictionary<string, double>
         try
         {
             var parsed = JsonSerializer.Deserialize<LoadReport>(json);
-            if (parsed is not { Version: CurrentVersion, Metrics: not null, ErrorReasons: not null }
-                || parsed.ErrorReasons.Any(reason => reason?.Reason is null)) return false;
+            if (parsed is not { Version: CurrentVersion, Metrics: not null, ErrorReasons: not null, Steps: not null }
+                || parsed.ErrorReasons.Any(reason => reason?.Reason is null) || parsed.Steps.Any(step => step is null)) return false;
             report = parsed;
             return true;
         }
