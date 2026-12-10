@@ -12,7 +12,6 @@ internal sealed class WorkerRecorder
     private readonly long[] _successes;
     private readonly long[] _successLatency;
     private readonly List<StepTally> _steps = [];
-    private readonly Dictionary<(int User, string? Step), StepTally> _stepsByKey = [];
 
     /// <param name="seconds">Seconds of the window, rounded up: every call starts inside one of them.</param>
     /// <param name="ticksPerSecond">Frequency of the clock the start times come from.</param>
@@ -70,13 +69,14 @@ internal sealed class WorkerRecorder
         foreach (var step in steps) Tally(user, step.Name).Add(step.LatencyNanoseconds);
     }
 
+    /// <summary>The tally of a step, made when first seen; a worker sees a handful of steps, so a search in order is enough.</summary>
     private StepTally Tally(int user, string? step)
     {
-        if (_stepsByKey.TryGetValue((user, step), out var tally)) return tally;
-        tally = new StepTally(user, step);
-        _stepsByKey.Add((user, step), tally);
-        _steps.Add(tally);
-        return tally;
+        foreach (var tally in _steps)
+            if (tally.User == user && tally.Step == step) return tally;
+        var first = new StepTally(user, step);
+        _steps.Add(first);
+        return first;
     }
 
     public TimelineSecond Second(int second) => new(_operations[second], _successes[second], _successLatency[second]);

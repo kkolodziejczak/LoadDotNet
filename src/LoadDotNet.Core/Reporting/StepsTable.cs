@@ -16,8 +16,9 @@ public static class StepsTable
     {
         ArgumentNullException.ThrowIfNull(steps);
         if (steps.Count == 0) return [];
-        var mix = steps.Any(step => step.User is not null);
-        string[][] rows = [[.. Pick(mix, ["User", "Step", "Count", "Errors", "p50", "p90", "p99"])], .. steps.Select(step => Pick(mix, Cells(step)).ToArray())];
+        // A report's rows are all of a mix, each with its user type, or all of a workload that is not one.
+        var mix = steps[0].User is not null;
+        string[][] rows = [[.. mix ? ["User"] : Array.Empty<string>(), "Step", "Count", "Errors", "p50", "p90", "p99"], .. steps.Select(Cells)];
         var widths = Enumerable.Range(0, rows[0].Length).Select(column => rows.Max(row => row[column].Length)).ToArray();
         var textColumns = mix ? 2 : 1;
         var separator = widths.Select((width, column) => new string('-', width + 1) + (column < textColumns ? "-" : ":"));
@@ -26,11 +27,9 @@ public static class StepsTable
 
     private static string[] Cells(StepReport step) =>
     [
-        Cell(step.User ?? ""), Cell(step.Step ?? "(visit)"), Count(step.Count), step.Errors == 0 ? "-" : Count(step.Errors),
-        Latency(step.P50), Latency(step.P90), Latency(step.P99),
+        .. step.User is { } user ? [Cell(user)] : Array.Empty<string>(), Cell(step.Step ?? "(visit)"), Count(step.Count),
+        step.Errors == 0 ? "-" : Count(step.Errors), Latency(step.P50), Latency(step.P90), Latency(step.P99),
     ];
-
-    private static IEnumerable<string> Pick(bool mix, string[] cells) => mix ? cells : cells.Skip(1);
 
     private static string Line(string[] cells, int[] widths, int textColumns) =>
         "| " + string.Join(" | ", cells.Select((cell, column) => column < textColumns ? cell.PadRight(widths[column]) : cell.PadLeft(widths[column]))) + " |";

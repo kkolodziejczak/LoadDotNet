@@ -47,6 +47,17 @@ public class MixTests
     }
 
     [Fact]
+    public void The_visits_and_errors_of_a_user_type_add_up_across_workers()
+    {
+        var mix = new Mix([User("reader", 1), new UserType("buyer", 1, () => throw new InvalidOperationException("sold out"))]);
+
+        var result = Run(mix, workers: 2);
+
+        var buyer = Row(result, "buyer");
+        Assert.Equal((result.Errors, result.Errors), (buyer.Count, buyer.Errors));
+    }
+
+    [Fact]
     public void A_mix_of_one_user_type_makes_every_visit_its_own()
     {
         var result = Run(new Mix([User("reader", 5)]));
@@ -100,7 +111,19 @@ public class MixTests
 
     [Fact]
     public void A_mix_has_no_null_user_type() =>
-        Assert.Throws<ArgumentException>(() => new Mix([User("reader", 1), null!]));
+        Assert.Contains("no null user type", Assert.Throws<ArgumentException>(() => new Mix([User("reader", 1), null!])).Message, StringComparison.Ordinal);
+
+    [Fact]
+    public void A_mix_needs_its_user_types() =>
+        Assert.Throws<ArgumentNullException>(() => new Mix(null!));
+
+    [Fact]
+    public void A_user_type_needs_a_visit() =>
+        Assert.Throws<ArgumentNullException>(() => new UserType("reader", 1, null!));
+
+    [Fact]
+    public void A_phase_of_a_mix_needs_the_mix() =>
+        Assert.Throws<ArgumentNullException>(() => LoadPhase.Of(null!, Profile(1), _time));
 
     [Theory]
     [InlineData(0)]

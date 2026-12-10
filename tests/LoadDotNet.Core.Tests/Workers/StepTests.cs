@@ -156,39 +156,77 @@ public class StepTests
     [Fact]
     public void A_pause_waits_on_the_phase_clock_and_is_timed_as_no_step()
     {
-        var waitedUntilDue = false;
+        var early = true;
 
         var result = Run(new Workload.Async(async () =>
         {
-            var pause = WorkerState.Pause(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10));
-            _time.Advance(TimeSpan.FromMilliseconds(9.9));
-            var early = pause.IsCompleted;
-            _time.Advance(TimeSpan.FromMilliseconds(0.1));
-            await pause;
-            waitedUntilDue = !early;
+            var pause = WorkerState.Pause(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
+            _time.Advance(TimeSpan.FromSeconds(60) - TimeSpan.FromTicks(1));
+            early = pause.IsCompleted;
+            _time.Advance(TimeSpan.FromTicks(1));
+            await pause.WaitAsync(TimeSpan.FromSeconds(10)); // a pause on any other clock would not end now
         }));
 
-        Assert.True(waitedUntilDue);
+        Assert.False(early);
         Assert.Empty(result.Steps);
-        Assert.Equal(10_000_000, result.LatencyNanoseconds.ValueAtPercentile(50));
+        Assert.Equal((0, 60_000_000_000), (result.Errors, result.LatencyNanoseconds.Max));
     }
 
     [Fact]
     public void A_pause_lasts_from_its_shortest_to_its_longest()
     {
-        var lengths = new List<bool>();
+        var early = true;
 
-        Run(new Workload.Async(async () =>
+        var result = Run(new Workload.Async(async () =>
         {
-            var pause = WorkerState.Pause(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20));
-            _time.Advance(TimeSpan.FromMilliseconds(9.9));
-            lengths.Add(pause.IsCompleted);
-            _time.Advance(TimeSpan.FromMilliseconds(10.1));
-            await pause;
+            var pause = WorkerState.Pause(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(120));
+            _time.Advance(TimeSpan.FromSeconds(60) - TimeSpan.FromTicks(1));
+            early = pause.IsCompleted;
+            _time.Advance(TimeSpan.FromSeconds(60));
+            await pause.WaitAsync(TimeSpan.FromSeconds(10));
         }));
 
-        Assert.DoesNotContain(true, lengths);
+        Assert.False(early);
+        Assert.Equal(0, result.Errors);
     }
+
+    [Fact]
+    public void A_pause_outside_a_load_phase_returns_at_once()
+    {
+        var returned = false;
+
+        new WorkerStates(1).SetUp(new Workload.Async(() =>
+        {
+            returned = WorkerState.Pause(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60)).IsCompleted;
+            return ValueTask.CompletedTask;
+        }));
+
+        Assert.True(returned);
+        Assert.True(WorkerState.Pause(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60)).IsCompleted);
+    }
+
+    [Fact]
+    public void Steps_are_timed_in_nanoseconds_whatever_the_clock_ticks_in()
+    {
+        var windowsLikeClock = new ManualTime(ticksPerSecond: 10_000_000);
+        var workload = new Workload.Async(async () => await WorkerState.Step("page", () =>
+        {
+            windowsLikeClock.Advance(HundredMicroseconds);
+            return Task.CompletedTask;
+        }));
+
+        var result = new LoadPhase(workload, new LoadProfile(1, TimeSpan.FromSeconds(1)), windowsLikeClock).Run(TestContext.Current.CancellationToken);
+
+        Assert.Equal(100_000, Assert.Single(result.Steps).LatencyNanoseconds.Max);
+    }
+
+    [Fact]
+    public void A_step_needs_a_step() =>
+        Assert.StartsWith("ArgumentNullException", Failure(() => WorkerState.Step("page", (Func<Task>)null!)), StringComparison.Ordinal);
+
+    [Fact]
+    public void A_step_with_a_result_needs_a_step() =>
+        Assert.StartsWith("ArgumentNullException", Failure(() => WorkerState.Step("page", (Func<Task<int>>)null!)), StringComparison.Ordinal);
 
     [Theory]
     [InlineData(-1, 0)]

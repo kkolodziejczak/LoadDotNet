@@ -66,7 +66,8 @@ public static class Load
     /// Waits as a user does between steps, for a time picked at random from <paramref name="seconds"/> to
     /// <paramref name="to"/>; each worker picks from its own seeded sequence. The wait is timed as no step, but it is
     /// part of the visit: the visit's latency includes it, and a visit still pausing when the window ends is waited for
-    /// like any other call. Outside a load test's worker it waits halfway between the two.
+    /// like any other call. Outside a load test's worker, as in a micro-benchmark job, it returns at once: nothing there
+    /// would time it.
     /// </summary>
     /// <param name="seconds">The shortest wait, in seconds: from 0 to 86,400 (one day).</param>
     /// <param name="to">The longest wait, in seconds: from <paramref name="seconds"/> to 86,400. The same for a fixed wait.</param>

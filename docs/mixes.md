@@ -69,7 +69,7 @@ if (!response.IsSuccessStatusCode) Load.Fail($"HTTP {(int)response.StatusCode}")
 `Load.Pause(seconds, to)` waits as a user does between steps, for a time picked at random between the two; give the
 same number twice for a fixed wait. A pause is timed as no step, but it is part of the visit: the visit's latency
 includes it, and a visit still pausing when the window ends is waited for like any other call, up to
-`DrainTimeoutSeconds`.
+`DrainTimeoutSeconds`. Outside a load test's worker, as in a micro-benchmark job, a pause returns at once.
 
 ## Reading a mix
 

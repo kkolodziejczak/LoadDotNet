@@ -53,7 +53,7 @@ that takes them with `Load.Step`, are in a steps table after the summary and in 
 
 ## `EngineFactory`
 
-BenchmarkDotNet displays the `EngineFactory` column whenever jobs use different engine settings. LoadDotNet prints each load job's settings there using the same property names as `[LoadTest]`, for example `Workers=4, TargetRps=10000, DurationSeconds=5, WarmupSeconds=1, RampUpSeconds=2` (or `Workers=16` when every other setting is at its default). That makes exported CSV, JSON, and Markdown tables self-describing even when you give jobs short custom names like `Smoke`.
+BenchmarkDotNet displays the `EngineFactory` column whenever jobs use different engine settings. LoadDotNet prints each load job's settings there using the same property names as `[LoadTest]`, for example `Workers=4, TargetRps=10000, DurationSeconds=5, WarmupSeconds=1, RampUpSeconds=2` (or `Workers=16` when every other setting is at its default), after `Mix: ` for a [mix](mixes.md). That makes exported CSV, JSON, and Markdown tables self-describing even when you give jobs short custom names like `Smoke`.
 
 ## The console log lines
 

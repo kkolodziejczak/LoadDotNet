@@ -130,41 +130,46 @@ public sealed class WorkerState
     /// <returns>What the step returned; what it threw is thrown again.</returns>
     public static async Task<T> Step<T>(string name, Func<Task<T>> step)
     {
+        ArgumentNullException.ThrowIfNull(step);
+        T result = default!;
+        // A block body: an expression lambda's value would make it a Func<Task<T>>, and this would call itself.
+        await Step(name, async () => { result = await step().ConfigureAwait(false); }).ConfigureAwait(false);
+        return result;
+    }
+
+    /// <inheritdoc cref="Step{T}"/>
+    /// <returns>The step; what it threw is thrown again.</returns>
+    // Stryker disable Boolean : steps run on the thread pool, which has no context to return to.
+    public static async Task Step(string name, Func<Task> step)
+    {
         ThrowIfNoText(name, nameof(name), "A step's name");
         ArgumentNullException.ThrowIfNull(step);
-        if (Current is not { _time: { } time } worker) return await step().ConfigureAwait(false);
+        if (Current is not { _time: { } time } worker)
+        {
+            await step().ConfigureAwait(false);
+            return;
+        }
         var failedBefore = Volatile.Read(ref worker._failure) is not null;
         var started = time.GetTimestamp();
         try
         {
-            var result = await step().ConfigureAwait(false);
-            var nanoseconds = (long)((time.GetTimestamp() - started) * (1e9 / time.TimestampFrequency));
-            worker.Log(name, failedBefore || Volatile.Read(ref worker._failure) is null ? nanoseconds : null);
-            return result;
+            await step().ConfigureAwait(false);
         }
         catch
         {
             worker.Log(name, null);
             throw;
         }
+        var nanoseconds = (long)((time.GetTimestamp() - started) * (1e9 / time.TimestampFrequency));
+        worker.Log(name, failedBefore || Volatile.Read(ref worker._failure) is null ? nanoseconds : null);
     }
-
-    /// <inheritdoc cref="Step{T}"/>
-    public static Task Step(string name, Func<Task> step)
-    {
-        ArgumentNullException.ThrowIfNull(step);
-        return Step(name, async () =>
-        {
-            await step().ConfigureAwait(false);
-            return true;
-        });
-    }
+    // Stryker restore Boolean
 
     /// <summary>
     /// Waits for a time picked at random from <paramref name="shortest"/> to <paramref name="longest"/>, as a user
     /// reading a page does; each worker picks from its own seeded sequence, on its phase's clock. It is not timed as a
     /// step, but it is part of the visit, and a visit still pausing when the window ends is waited for like any other
-    /// call. Outside a worker it waits halfway between the two.
+    /// call. Outside a load phase, as in a setup or a micro-benchmark, it returns at once: nothing there would time it.
     /// </summary>
     /// <param name="shortest">The shortest wait; zero or more.</param>
     /// <param name="longest">The longest wait; at least <paramref name="shortest"/>.</param>
@@ -172,10 +177,10 @@ public sealed class WorkerState
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(shortest, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfLessThan(longest, shortest);
-        if (Current is not { } worker) return Task.Delay((shortest + longest) / 2, TimeProvider.System);
+        if (Current is not { _time: { } time } worker) return Task.CompletedTask;
         double fraction;
         lock (worker._stepping) fraction = worker._random.NextDouble();
-        return Task.Delay(shortest + ((longest - shortest) * fraction), worker._time ?? TimeProvider.System);
+        return Task.Delay(shortest + ((longest - shortest) * fraction), time);
     }
 
     /// <summary>Picks a number from 0 to <paramref name="below"/> minus 1 from this worker's seeded sequence.</summary>

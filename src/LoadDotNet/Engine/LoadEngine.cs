@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Reflection;
 using BenchmarkDotNet.Characteristics;
 using BenchmarkDotNet.Engines;
 using BenchmarkDotNet.Jobs;
@@ -110,7 +111,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
     }
 
     /// <summary>The benchmark method, or null when it cannot be found: binding it then says why, inside the run.</summary>
-    private static System.Reflection.MethodInfo? BenchmarkMethod(object runnable)
+    private static MethodInfo? BenchmarkMethod(object runnable)
     {
         try
         {

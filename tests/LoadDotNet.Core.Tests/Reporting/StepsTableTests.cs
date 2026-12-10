@@ -54,6 +54,10 @@ public class StepsTableTests
     }
 
     [Fact]
+    public void A_table_needs_its_rows() =>
+        Assert.Throws<ArgumentNullException>(() => StepsTable.Lines(null!));
+
+    [Fact]
     public void A_report_without_steps_has_no_table() =>
         Assert.Empty(StepsTable.Lines([]));
 }
