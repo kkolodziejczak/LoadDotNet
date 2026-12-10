@@ -6,7 +6,7 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 | Group | Gives you | State |
 |---|---|---|
 | G1 | Measure one method or endpoint under load | slices 1 to 3 done, 4 and 5 left |
-| G2 | Realistic traffic: a mix of user types, steps inside a visit | not started |
+| G2 | Realistic traffic: a mix of user types, steps inside a visit | spike done, shape agreed |
 | G3 | Observe and CI: HTTP metrics, OpenTelemetry, JUnit | not started |
 | G4 | Browser users (Playwright) | not started |
 | G5 | BenchmarkDotNet 0.16 | not started |
@@ -81,14 +81,14 @@ From the second review (P3s left open):
 - [ ] Data per iteration (users, ids) and a context: worker id, iteration number, cancellation token.
 - [ ] Settings from the command line or the environment.
 
-Before building it: a small spike that runs several methods together inside one BenchmarkDotNet case, which is untested.
-The proposed shape, not agreed yet:
+The shape, agreed after the spike:
 
 ```csharp
-[LoadMix(UsersPerSecond = 50, RampUpSeconds = 10, DurationSeconds = 60)]
+[LoadMix]
+[LoadTest(TargetRps = 50, RampUpSeconds = 10, DurationSeconds = 60)]
 public class ShopVisitors
 {
-    [User(Share = 60)]
+    [User(Share = 3)]
     public async Task ReadsThenComesBack()
     {
         await Load.Step("page", () => Get("/page/1"));
@@ -96,12 +96,27 @@ public class ShopVisitors
         await Load.Step("page", () => Get("/page/2"));
     }
 
-    [User(Share = 40)]
-    public Task ReadsThreePages() => Load.Repeat(3, n => Load.Step("page", () => Get($"/page/{n}")));
+    [User(Share = 1)]
+    public async Task Searches()
+    {
+        await Load.Step("search", () => Get("/search?q=shoes"));
+        await Load.Step("page", () => Get("/page/7"));
+    }
 }
 ```
 
-Until then, one benchmark method can pick a visit at random, but its numbers are per visit, waiting included.
+The summary keeps one row per mix, timed per visit with its pauses. A LoadDotNet table after the summary, also written
+as a CSV file, has a row per user type and step, and per user type for the whole visit: count, errors, p50, p90, p99.
+
+What the spike showed (branch `spike/g2-several-methods`, not for merging):
+
+- One case can run every method of the class: BenchmarkDotNet's generated runnable inherits the user's class, so the
+  engine binds any of them. A 3:1 share gave 381:121 visits; steps were timed without the pauses between them.
+- `[User]` must derive from `[Benchmark]` for BenchmarkDotNet to find a class without a `[Benchmark]` method, and a
+  filter from `[LoadMix]` keeps one case per class. To solve when building it: the row is named after the first user
+  method unless each `[User]` repeats a description; `--filter` matches the class, not a user method; user methods must
+  not run as micro-benchmark cases under another job.
+- Step metrics as summary columns grow by three or more per step and show on every other case too, hence the table.
 
 ### G3: observe and CI
 
@@ -146,6 +161,8 @@ Until then, one benchmark method can pick a visit at random, but its numbers are
 - Kept values are disposed in the reverse of the order their keys were first kept by any worker, so a value shared by
   workers goes after the values first kept after it, such as each worker's session on a shared connection.
 - Reason counts stay bounded (64 per worker); once a worker sees more, the counts are shown as lower bounds (`≥`).
+- A mix is declared with attributes, `[LoadMix]` on the class and `[User(Share = n)]` on each visit, not in code; its
+  steps show in a LoadDotNet table after the summary, not as summary columns.
 
 - The version is BenchmarkDotNet's: 0.15.8 depends on exactly 0.15.8, and our own fixes add a fourth number.
 - .NET 10 only, out of process only, no dependency besides BenchmarkDotNet, and our own latency histogram.
