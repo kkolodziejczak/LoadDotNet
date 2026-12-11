@@ -35,7 +35,7 @@ internal sealed class LoadDiagnoser : IDiagnoser
 
     public IEnumerable<string> Ids => ["LoadDotNet"];
 
-    public IEnumerable<IExporter> Exporters => [StepsExporter.Instance];
+    public IEnumerable<IExporter> Exporters => [StepsExporter.Instance, TimelineExporter.Instance];
 
     public IEnumerable<IAnalyser> Analysers => [];
 
