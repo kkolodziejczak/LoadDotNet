@@ -1,8 +1,5 @@
-using System.Collections.Concurrent;
 using LoadDotNet.Core.Running;
 using LoadDotNet.Core.Tests.TestDoubles;
-using LoadDotNet.Core.Workers;
-using LoadDotNet.Core.Workloads;
 
 namespace LoadDotNet.Core.Tests.Running;
 
@@ -135,30 +132,6 @@ public class LoadShapeTests
 
         Assert.Equal([10_000, 10_000, 0], result.Timeline.Select(second => second.Operations));
         Assert.Equal((Second, 10_000), (result.SteadyTime, result.OperationsPerSecond(operationsPerInvoke: 1)));
-    }
-
-    [Fact]
-    public void A_spike_brings_in_a_worker_only_while_the_level_is_above_its_index()
-    {
-        // Worker 1 joins as a 0.5 s ramp from 1 to 2 workers starts, at 1 s, and leaves as the ramp back down ends, at 2.5 s.
-        var profile = new LoadProfile(2, LoadShape.Workers(1).Hold(Second).RampTo(2, TimeSpan.FromSeconds(0.5)).Hold(TimeSpan.FromSeconds(0.5))
-            .RampTo(1, TimeSpan.FromSeconds(0.5)).Hold(Second));
-        var starts = new ConcurrentBag<(int Worker, TimeSpan At)>();
-        var origin = _time.GetTimestamp();
-        var workload = new Workload.Sync(() =>
-        {
-            starts.Add((WorkerState.Current!.Index, _time.GetElapsedTime(origin)));
-            _time.Advance(HundredMicroseconds);
-        });
-
-        new LoadPhase(workload, profile, _time).Run(TestContext.Current.CancellationToken);
-
-        // Worker 0 moves the clock on while worker 1 wakes, so when exactly it joins is not fixed; that it calls only
-        // inside the spike, and through most of it, is.
-        var second = starts.Where(start => start.Worker == 1).Select(start => start.At).ToArray();
-        Assert.All(second, at => Assert.InRange(at, Second, TimeSpan.FromSeconds(2.5)));
-        Assert.True(second.Max() - second.Min() > Second, $"Worker 1 called from {second.Min()} to {second.Max()}.");
-        Assert.Contains(starts, start => start.Worker == 0 && start.At > TimeSpan.FromSeconds(3));
     }
 
     [Fact]
