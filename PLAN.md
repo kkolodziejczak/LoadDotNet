@@ -5,7 +5,7 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
 
 | Group | Gives you | State |
 |---|---|---|
-| G1 | Measure one method or endpoint under load | slices 1 to 3 done, 4 started (shapes), 5 left |
+| G1 | Measure one method or endpoint under load | slices 1 to 3 done, 4 started (shapes, timeline), 5 left |
 | G2 | Realistic traffic: a mix of user types, steps inside a visit | G2.1 done (mix, steps, pauses), the rest left |
 | G3 | Observe and CI: HTTP metrics, OpenTelemetry, JUnit | not started |
 | G4 | Browser users (Playwright) | not started |
@@ -21,7 +21,10 @@ how to release is in [AGENTS.md](AGENTS.md). Keep this file current: a finished 
   timed as none (`Load.Pause`), a steps table after the summary and in `{class}-report-steps.csv`, docs in
   `docs/mixes.md`, the `ShopVisitors` sample. On `master`, not on nuget.org yet.
 - G1 slice 4, shapes: load over time in stages (`LoadShape`: ramp, hold, spike, ramp down), named by
-  `[LoadTest(Shape = nameof(...))]`, for both models; `Ops/s` over the held stages. On its branch, not on nuget.org yet.
+  `[LoadTest(Shape = nameof(...))]`, for both models; `Ops/s` over the held stages. On `master`, not on nuget.org yet.
+- G1 slice 4, timeline: each second of each load case's window in `{class}-report-timeline.csv` (calls, errors,
+  mean latency), written by an exporter the load diagnoser brings, as the steps file is. On its branch, not on
+  nuget.org yet.
 - G1 slice 3: state per worker (`WorkerLocal<T>`, `[WorkerSetup]`), `Load.Fail`, reasons for errors in the log and a
   `Top error` column, the `SignedInUsers` HTTP sample, docs in `docs/workers.md`. On `master`, not on nuget.org yet.
 
@@ -74,7 +77,7 @@ How the shape was settled:
   segment per stage. A worker shape sets the workers; with a rate shape `Workers` is the most calls in flight.
 - `Ops/s` and `MinOpsPerSecond` count only the stages that hold a level above zero (the whole window when none does),
   and the warmup holds the shape's first level above zero.
-- [ ] Per-second timeline as LoadDotNet's own CSV file; BenchmarkDotNet's own output stays unchanged.
+- [x] Per-second timeline as LoadDotNet's own CSV file; BenchmarkDotNet's own output stays unchanged.
 - [ ] Equal-size batches of calls for BenchmarkDotNet instead of one measurement, so Error and StdDev show; Mean and
       Ratio stay exact. Decide together with it what to do about the OutlierMode column load jobs add to the summary.
 - [ ] `[CapacityTest]`: find the highest load that still meets the limits.

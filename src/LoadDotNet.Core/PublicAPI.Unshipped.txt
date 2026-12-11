@@ -57,6 +57,8 @@ LoadDotNet.Core.Reporting.LoadReport.Metrics.get -> System.Collections.Generic.I
 LoadDotNet.Core.Reporting.LoadReport.Metrics.init -> void
 LoadDotNet.Core.Reporting.LoadReport.Steps.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Reporting.StepReport!>!
 LoadDotNet.Core.Reporting.LoadReport.Steps.init -> void
+LoadDotNet.Core.Reporting.LoadReport.Timeline.get -> System.Collections.Generic.IReadOnlyList<LoadDotNet.Core.Recording.TimelineSecond>!
+LoadDotNet.Core.Reporting.LoadReport.Timeline.init -> void
 LoadDotNet.Core.Reporting.LoadReport.ToJson() -> string!
 LoadDotNet.Core.Reporting.LoadReport.Version.get -> int
 LoadDotNet.Core.Reporting.LoadReport.Version.init -> void
@@ -193,7 +195,7 @@ LoadDotNet.Core.Workloads.Workload.Workload(LoadDotNet.Core.Workloads.Workload! 
 abstract LoadDotNet.Core.Thresholds.LoadThreshold.Check(LoadDotNet.Core.Running.LoadPhaseResult! result, long operationsPerInvoke) -> string?
 abstract LoadDotNet.Core.Workloads.Workload.<Clone>$() -> LoadDotNet.Core.Workloads.Workload!
 const LoadDotNet.Core.Reporting.LoadMetrics.ErrorsId = "LoadDotNet.Errors" -> string!
-const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 4 -> int
+const LoadDotNet.Core.Reporting.LoadReport.CurrentVersion = 5 -> int
 const LoadDotNet.Core.Reporting.LoadReport.MaxErrorReasons = 5 -> int
 const LoadDotNet.Core.Running.LoadShape.MaxRate = 10000000 -> double
 const LoadDotNet.Core.Running.LoadShape.MaxWorkers = 100000 -> int

@@ -51,6 +51,24 @@ A [mix](mixes.md) shows as one row, `Mix`, timed per visit with its pauses. Its 
 that takes them with `Load.Step`, are in a steps table after the summary and in `{class}-report-steps.csv`; see
 [reading a mix](mixes.md#reading-a-mix).
 
+## Each second: the timeline
+
+The summary gives one number per metric for the whole window. To see how the load moved within it, for example
+through a [shape's](load-models.md#load-over-time-shapes) ramps and spike, read `{class}-report-timeline.csv` next to
+BenchmarkDotNet's reports. It has a row per load case and second of the measured window (the warmup is left out):
+
+```csv
+Case,Job,Parameters,Second,Calls,Errors,Mean (ns)
+OrdersApi.Ping,Load-16w,,0,65812,0,242108
+OrdersApi.Ping,Load-16w,,1,66340,0,240991
+```
+
+- `Second` counts from the start of the window. When the window is not a whole number of seconds, its last row is
+  only part of a second.
+- `Calls` counts calls that started in that second (in the open model, that were due in it, as latency counts from the due time), failed ones included; `Errors` counts the failed ones.
+- `Mean (ns)` is the mean latency of that second's successful calls, empty when none succeeded. LoadDotNet keeps
+  percentiles for the whole window only, so the timeline has no per-second percentiles.
+
 ## `EngineFactory`
 
 BenchmarkDotNet displays the `EngineFactory` column whenever jobs use different engine settings. LoadDotNet prints each load job's settings there using the same property names as `[LoadTest]`, for example `Workers=4, TargetRps=10000, DurationSeconds=5, WarmupSeconds=1, RampUpSeconds=2` (or `Workers=16` when every other setting is at its default), after `Mix: ` for a [mix](mixes.md). That makes exported CSV, JSON, and Markdown tables self-describing even when you give jobs short custom names like `Smoke`.

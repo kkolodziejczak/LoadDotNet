@@ -61,6 +61,9 @@ public sealed class BenchmarkRun : IDisposable
     /// <summary>The steps file the run wrote next to BenchmarkDotNet's reports.</summary>
     public string[] StepsFile() => File.ReadAllLines(Path.Combine(Summary.ResultsDirectoryPath, $"{Summary.Title}-report-steps.csv"));
 
+    /// <summary>The timeline file the run wrote next to BenchmarkDotNet's reports.</summary>
+    public string[] TimelineFile() => File.ReadAllLines(Path.Combine(Summary.ResultsDirectoryPath, $"{Summary.Title}-report-timeline.csv"));
+
     public BenchmarkReport Micro(string method) => Report(method, job => !job.StartsWith("Load-", StringComparison.Ordinal));
 
     public void Dispose()
