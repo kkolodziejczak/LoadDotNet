@@ -26,7 +26,7 @@ By default, the measured window starts at full load right away. If you set `Ramp
 
 Latency percentiles and `Errors` cover the entire measured window, ramp-up included. `Ops/s` and `MinOpsPerSecond` measure only the steady period after the ramp-up finishes, so a ramp-up does not drag down your reported throughput.
 
-Warmup (`WarmupSeconds`, default `2`) always runs at full load with no ramp-up, and its results are discarded. Its job is to warm up the JIT and connection pools before measurement starts.
+Warmup (`WarmupSeconds`, default `2`) runs at full load with no ramp-up (a [shape](#load-over-time-shapes) holds its first level instead), and its results are discarded. Its job is to warm up the JIT and connection pools before measurement starts.
 
 ## Load over time: shapes
 

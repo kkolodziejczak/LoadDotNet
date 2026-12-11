@@ -8,13 +8,12 @@ Every load profile is configured through `[LoadTest]` properties, or the same pr
 |---|---|---|---|
 | `Workers` | `0` (one per logical processor) | `0` to `100,000` | Concurrent callers in the closed model; maximum calls in flight in the open model. |
 | `TargetRps` | `0` (closed model) | `0` to `10,000,000` | Open model arrival rate in calls per second. `0` keeps the closed model. |
-| `MaxQueue` | `0` (default queue) | `0` to `10,000,000`; only with `TargetRps > 0` | Open model limit on how many due calls may wait for a free worker before new arrivals are dropped. The queue gets a few more slots on top for calls released 100 µs early (1 at 10,000 calls per second), and a call that is already due can use them too. |
-
+| `MaxQueue` | `0` (default queue) | `0` to `10,000,000`; only with `TargetRps > 0` or a rate shape | Open model limit on how many due calls may wait for a free worker before new arrivals are dropped. The queue gets a few more slots on top for calls released 100 µs early (1 at 10,000 calls per second), and a call that is already due can use them too. |
 | `Shape` | none | the name of a public property, field or method of the class that returns a `LoadShape` | Load over time in stages: ramp, hold, spike, ramp down. Replaces `DurationSeconds`, `RampUpSeconds` and `TargetRps`. See [load models](load-models.md#load-over-time-shapes). |
 
-When `MaxQueue` is `0`, the queue allows the larger of `Workers` and 10 ms worth of arrivals (plus room for arrivals released 100 µs early). Setting `MaxQueue` without `TargetRps > 0` or a rate shape fails validation up front.
+When `MaxQueue` is `0`, the queue allows the larger of `Workers` and 10 ms worth of arrivals at the peak rate (plus room for arrivals released 100 µs early). Setting `MaxQueue` without `TargetRps > 0` or a rate shape fails validation up front.
 
-Each worker keeps three counters per second of the window, 24 bytes, so `Workers` times the longer of `DurationSeconds` and `WarmupSeconds` may use at most 1 GiB: 1,000 workers can run for about 12 hours, 100,000 workers for about 7 minutes.
+Each worker keeps three counters per second of the window, 24 bytes, so `Workers` times the longer of `DurationSeconds` and `WarmupSeconds` may use at most 1 GiB: 1,000 workers can run for about 12 hours, 100,000 workers for about 7 minutes. With a worker shape, its peak counts as `Workers` and its stages as `DurationSeconds`.
 
 ## Timing
 
@@ -25,7 +24,7 @@ Each worker keeps three counters per second of the window, 24 bytes, so `Workers
 | `DrainTimeoutSeconds` | `10` | `0` to `86,400` | How long to wait for in-flight calls to finish after the window ends. |
 | `RampUpSeconds` | `0` | `0` to less than `DurationSeconds` | Time at the start of the measured window over which load builds up. |
 
-Warmup runs at full load without ramp-up. During `RampUpSeconds`, latency and errors are recorded as part of the measured window, while `Ops/s` and `MinOpsPerSecond` are calculated over the steady portion after the ramp-up ends. See [load models](load-models.md) for how ramp-up behaves in closed vs open runs.
+Warmup runs at full load without ramp-up; with a `Shape`, it holds the shape's first level above zero. During `RampUpSeconds`, latency and errors are recorded as part of the measured window, while `Ops/s` and `MinOpsPerSecond` are calculated over the steady portion after the ramp-up ends. See [load models](load-models.md) for how ramp-up behaves in closed vs open runs.
 
 ## Limits
 
@@ -35,7 +34,7 @@ Warmup runs at full load without ramp-up. During `RampUpSeconds`, latency and er
 | `MaxP90Milliseconds` | `0` (no limit) | `0.0001` (100 ns) to `86,400,000` | Fails the case when p90 latency exceeds this value. |
 | `MaxP99Milliseconds` | `0` (no limit) | `0.0001` (100 ns) to `86,400,000` | Fails the case when p99 latency exceeds this value. |
 | `MaxLatencyMilliseconds` | `0` (no limit) | `0.0001` (100 ns) to `86,400,000` | Fails the case when the slowest successful call exceeds this value. |
-| `MinOpsPerSecond` | `0` (no limit) | `0` or more | Fails the case when `Ops/s` after ramp-up falls below this value. |
+| `MinOpsPerSecond` | `0` (no limit) | `0` or more | Fails the case when `Ops/s` after ramp-up (with a `Shape`: over its held stages) falls below this value. |
 | `MaxErrorRatio` | `0` (no failed calls) | `0` to `1` | Share of calls allowed to throw (`0.01` = 1%, `1` = never fail for errors). |
 | `MaxDroppedRatio` | `0` (no dropped arrivals) | `0` to `1` | Open model share of arrivals allowed to be dropped (`0` fails on the first drop). |
 | `AllowAbandonedWorkers` | `false` | `true` or `false` | If `true`, workers still inside a call past `DrainTimeoutSeconds` do not fail the case. |

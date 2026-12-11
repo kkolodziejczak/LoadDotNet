@@ -65,7 +65,7 @@ public abstract class LoadProfileAttribute : Attribute, IConfigSource
 
     /// <summary>
     /// Length of the warmup under the same load, in seconds; its results are discarded. It runs at full load, without
-    /// the ramp-up. 0 skips it. Default 2.
+    /// the ramp-up; with a <see cref="Shape"/>, it holds the shape's first level above zero. 0 skips it. Default 2.
     /// </summary>
     public double WarmupSeconds { get; set; } = LoadTestSettings.Default.WarmupSeconds;
 

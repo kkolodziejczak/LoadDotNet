@@ -38,7 +38,7 @@ public class LoadShapeTests
     [InlineData(double.NaN)]
     public void A_rate_is_from_0_to_the_maximum(double perSecond)
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => LoadShape.Rate(perSecond));
+        Assert.Contains("A rate is from 0 to MaxRate", Assert.Throws<ArgumentOutOfRangeException>(() => LoadShape.Rate(perSecond)).Message, StringComparison.Ordinal);
         Assert.Throws<ArgumentOutOfRangeException>(() => LoadShape.Rate().RampTo(perSecond, Second));
     }
 
