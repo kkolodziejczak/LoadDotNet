@@ -65,7 +65,7 @@ OrdersApi.Ping,Load-16w,,1,66340,0,240991
 
 - `Second` counts from the start of the window. When the window is not a whole number of seconds, its last row is
   only part of a second.
-- `Calls` counts calls that started in that second, failed ones included; `Errors` counts the failed ones.
+- `Calls` counts calls that started in that second (in the open model, that were due in it, as latency counts from the due time), failed ones included; `Errors` counts the failed ones.
 - `Mean (ns)` is the mean latency of that second's successful calls, empty when none succeeded. LoadDotNet keeps
   percentiles for the whole window only, so the timeline has no per-second percentiles.
 
