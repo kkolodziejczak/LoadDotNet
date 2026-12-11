@@ -49,7 +49,7 @@ public static LoadShape Spike => LoadShape.Rate()
 - `LoadShape.Workers()` is the closed model: the level is how many workers call back to back. Worker `i` works while the level is above `i`: on a ramp up it starts as the level reaches `i`, on a ramp down it finishes its call and stops. The shape sets the workers, so leave out `Workers`.
 - Both start at `0`, or at the level you pass: `LoadShape.Workers(50).Hold(TimeSpan.FromMinutes(5))` is 50 workers from the start.
 - Each `RampTo` moves the level in a straight line to its target; `Hold` keeps it. The stages add up to the measured window, so `DurationSeconds`, `RampUpSeconds` and `TargetRps` do not apply.
-- The member can be a property, field or method, static or not. It is read before the run, and a shape that cannot run fails its case with the reason.
+- The member can be a property, field or method, static or not. It is read before the run, with the case's `[Params]` set, so a shape can use them; a shape that cannot run fails its case with the reason.
 
 Latency and `Errors` cover the whole window. `Ops/s` and `MinOpsPerSecond` count only the stages that hold a level above zero, since a ramp or a spike says nothing about the load the service can carry; a shape that never holds is measured over its whole window. The warmup holds the shape's first level above zero for `WarmupSeconds`.
 

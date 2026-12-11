@@ -73,6 +73,16 @@ public class LoadShapeTests
     }
 
     [Fact]
+    public void A_shape_lasts_at_most_the_longest_time_span()
+    {
+        var longest = LoadShape.Workers(1).Hold(TimeSpan.MaxValue - Second).Hold(Second);
+
+        Assert.Equal(TimeSpan.MaxValue, longest.Duration);
+        Assert.Contains("at most TimeSpan.MaxValue", Assert.Throws<ArgumentOutOfRangeException>(() => longest.Hold(TimeSpan.FromTicks(1))).Message, StringComparison.Ordinal);
+        Assert.Throws<ArgumentOutOfRangeException>(() => longest.RampTo(2, TimeSpan.FromTicks(1)));
+    }
+
+    [Fact]
     public void A_profile_needs_a_shape() =>
         Assert.Throws<ArgumentNullException>(() => new LoadProfile(1, (LoadShape)null!));
 

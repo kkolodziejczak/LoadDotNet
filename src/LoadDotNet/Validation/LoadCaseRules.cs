@@ -1,3 +1,4 @@
+using System.Reflection;
 using BenchmarkDotNet.Environments;
 using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
@@ -26,7 +27,7 @@ internal static class LoadCaseRules
             IterationHooks.Problem),
         (benchmarkCase, _) => WorkerSetupMethod.Problems(benchmarkCase.Descriptor.Type),
         (benchmarkCase, settings) => MixUsers.Problems(benchmarkCase.Descriptor.Type, settings.IsMix),
-        (benchmarkCase, settings) => ShapeSource.Problems(benchmarkCase.Descriptor.Type, instance: null, settings),
+        (benchmarkCase, settings) => ShapeSource.Problems(benchmarkCase.Descriptor.Type, () => WithParams(benchmarkCase), settings),
         (_, settings) => settings.Problems().Select(problem => $"has a [{(settings.IsMix ? "LoadMix" : "LoadTest")}] setting out of range: {problem}"),
     ];
 
@@ -44,6 +45,25 @@ internal static class LoadCaseRules
     }
 
     private static IEnumerable<string> Problem(bool broken, string problem) => broken ? [problem] : [];
+
+    /// <summary>
+    /// A new instance of the case's class with the case's [Params] set, static ones included, as the run sets them
+    /// before it reads the profile's shape.
+    /// </summary>
+    private static object WithParams(BenchmarkCase benchmarkCase)
+    {
+        var type = benchmarkCase.Descriptor.Type;
+        var instance = Activator.CreateInstance(type)!;
+        foreach (var parameter in benchmarkCase.Parameters.Items.Where(parameter => !parameter.IsArgument))
+        {
+            var owner = parameter.IsStatic ? null : instance;
+            if (type.GetProperty(parameter.Name, ParamsMembers) is { } property) property.SetValue(owner, parameter.Value);
+            else type.GetField(parameter.Name, ParamsMembers)?.SetValue(owner, parameter.Value);
+        }
+        return instance;
+    }
+
+    private const BindingFlags ParamsMembers = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
 
     /// <summary>How many processes BenchmarkDotNet 0.15 starts for a job: its launch count, else 2 with launch-variance analysis.</summary>
     private static int Launches(Job job) =>

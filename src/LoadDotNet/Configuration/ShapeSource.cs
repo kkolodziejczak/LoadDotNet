@@ -24,22 +24,26 @@ internal static class ShapeSource
 
     /// <summary>Why the shape the settings name cannot run, in the class's terms; empty when it can, or when they name none.</summary>
     /// <param name="type">The case's class.</param>
-    /// <param name="instance">An instance to read an instance member from; null to make one, as BenchmarkDotNet does for [ParamsSource].</param>
+    /// <param name="instance">
+    /// Gives the instance an instance member is read from, with the case's [Params] set, as the run reads it. It is asked
+    /// for only when the settings name a shape, and before a static member is read too, as that may read static [Params].
+    /// </param>
     /// <param name="settings">The profile.</param>
-    public static IEnumerable<string> Problems(Type type, object? instance, LoadTestSettings settings) =>
+    public static IEnumerable<string> Problems(Type type, Func<object> instance, LoadTestSettings settings) =>
         settings.Shape is not { } name || string.IsNullOrWhiteSpace(name) ? []
         : ReadProblem(type, instance, name, out var shape) is { } problem ? [problem]
         : [.. StageProblems(name, shape!), .. WorkerProblems(name, shape!, settings), .. SizeProblems(name, shape!, settings)];
 
     /// <summary>Why the member cannot give a shape; null when it gave one.</summary>
-    private static string? ReadProblem(Type type, object? instance, string name, out LoadShape? shape)
+    private static string? ReadProblem(Type type, Func<object> instance, string name, out LoadShape? shape)
     {
         shape = null;
         if (Member(type, name) is not { } member) return $"has Shape = \"{name}\", but no public property, field or method {name} without parameters.";
         if (TypeOf(member) != typeof(LoadShape)) return $"has Shape = \"{name}\", but {name} gives {TypeOf(member).Name}, not LoadShape.";
         try
         {
-            shape = (LoadShape?)Read(member, Owner(member, type, instance));
+            var owner = instance();
+            shape = (LoadShape?)Read(member, IsStatic(member) ? null : owner);
         }
         catch (Exception exception)
         {
@@ -48,10 +52,6 @@ internal static class ShapeSource
         }
         return shape is null ? $"has Shape = \"{name}\", but {name} is null." : null;
     }
-
-    /// <summary>What an instance member is read from: the instance given, or a new one, as for [ParamsSource]; null for a static member.</summary>
-    private static object? Owner(MemberInfo member, Type type, object? instance) =>
-        IsStatic(member) ? null : instance ?? Activator.CreateInstance(type);
 
     private static IEnumerable<string> StageProblems(string name, LoadShape shape) =>
         shape.Stages.Count == 0 ? [$"has Shape = \"{name}\" with no stage; add RampTo or Hold."] : [];
@@ -65,11 +65,14 @@ internal static class ShapeSource
         if (shape.Peak == 0) yield return $"has Shape = \"{name}\", a worker shape that never has a worker.";
     }
 
-    /// <summary>A phase lasts at most a day, and its per-second timelines take at most 1 GiB.</summary>
+    /// <summary>
+    /// A phase lasts at most a day, and its per-second timelines take at most 1 GiB: the measured phase's or the warmup's,
+    /// whichever is longer, as both run with the shape's workers.
+    /// </summary>
     private static IEnumerable<string> SizeProblems(string name, LoadShape shape, LoadTestSettings settings)
     {
-        var seconds = shape.Duration.TotalSeconds;
-        if (seconds > MaxSeconds) return [$"has Shape = \"{name}\", which lasts longer than 86,400 seconds (one day)."];
+        if (shape.Duration.TotalSeconds > MaxSeconds) return [$"has Shape = \"{name}\", which lasts longer than 86,400 seconds (one day)."];
+        var seconds = Math.Max(shape.Duration.TotalSeconds, settings.WarmupSeconds);
         var workers = settings.WorkersFor(shape);
         return workers * Math.Ceiling(seconds) * 24 > MaxTimelineBytes
             ? [string.Create(CultureInfo.InvariantCulture,

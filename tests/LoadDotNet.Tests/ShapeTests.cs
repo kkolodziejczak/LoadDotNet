@@ -28,12 +28,23 @@ public class ShapeTests(BenchmarkRun run)
     [InlineData("Load-NotAShape-0s-warmup", "has Shape = \"NotAShape\", but NotAShape gives Int32, not LoadShape.")]
     [InlineData("Load-Ramp-3w-0s-warmup", "has Shape = \"Ramp\", a worker shape, and Workers = 3: the shape sets the workers, so remove Workers.")]
     [InlineData("Load-Ramp-0s-warmup", "Shape sets the load over time: remove DurationSeconds, RampUpSeconds and TargetRps.")]
+    [InlineData("Load-Endless-0s-warmup", "has Shape = \"Endless\", but reading Endless threw ArgumentOutOfRangeException: A shape lasts at most TimeSpan.MaxValue in all.")]
+    [InlineData("Load-Crowd-500s-warmup", "has Shape = \"Crowd\" with 100,000 workers over 500 seconds: each worker keeps 24 bytes per second of a phase")]
     public void A_shape_that_cannot_run_is_rejected_and_its_case_fails(string job, string problem)
     {
         var report = Report("HasBadShapes", job);
 
         Assert.False(report.Success);
         Assert.Contains(problem, run.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_shape_is_checked_with_the_case_s_params_set_as_it_runs_with_them()
+    {
+        var report = Report("RampsToItsParams", "Load-Ramp-0s-warmup");
+
+        Assert.True(report.Success, run.Log);
+        Assert.DoesNotContain("has Shape = \"Ramp\", a worker shape that never has a worker.", run.Log, StringComparison.Ordinal);
     }
 
     private BenchmarkReport Report(string type, string job) =>

@@ -106,7 +106,7 @@ internal sealed class LoadEngine(EngineParameters parameters, bool globalSetupRa
         var runnable = parameters.WorkloadActionNoUnroll.Target!;
         var problems = IterationHooks.AreUsedBy(parameters) ? [IterationHooks.Problem]
             : WorkerSetupMethod.Problems(runnable.GetType()).Concat(MixUsers.Problems(runnable.GetType(), settings.IsMix))
-                .Concat(ShapeSource.Problems(runnable.GetType(), runnable, settings));
+                .Concat(ShapeSource.Problems(runnable.GetType(), () => runnable, settings));
         return problems.Select(problem => $"this benchmark {problem}").FirstOrDefault();
     }
 
