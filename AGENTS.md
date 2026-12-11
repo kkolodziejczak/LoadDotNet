@@ -9,6 +9,14 @@ LoadDotNet is in alpha and has no users to protect yet. Break public APIs, attri
 whenever that gives a better design: no compatibility overloads, shims or deprecation steps. This holds until the first
 release without a prerelease label; then this section changes.
 
+## Follow BenchmarkDotNet's own patterns
+
+LoadDotNet extends BenchmarkDotNet, and using it should feel the same: do not reinvent what BenchmarkDotNet already
+has. Every design you propose (an attribute, a setting, an extension point, an output) follows how BenchmarkDotNet does
+the same kind of thing: values computed in code named by `nameof` (`[ParamsSource]`, `[ArgumentsSource]`),
+configuration through `IConfigSource` attributes, jobs, filters, validators, diagnosers, columns and exporters. Do not
+offer options that break this pattern; the owner overrides it when the load engine needs something else.
+
 ## Releasing
 
 A release is a version tag whose number matches the package version, which `Directory.Build.props` builds from

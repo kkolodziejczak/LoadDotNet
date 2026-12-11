@@ -1,18 +1,19 @@
 using LoadDotNet.Core.Recording;
+using LoadDotNet.Core.Running.Arrivals;
 
 namespace LoadDotNet.Core.Running;
 
 /// <summary>What a <see cref="LoadPhase"/> measured. Abandoned workers are left out.</summary>
 public sealed class LoadPhaseResult
 {
-    private LoadPhaseResult(TimeSpan window, TimeSpan rampUp, TimeSpan elapsed, int abandonedWorkers, long? offered, long? dropped, long errors,
+    private LoadPhaseResult(TimeSpan window, TimeSpan steadyTime, TimeSpan elapsed, int abandonedWorkers, long? offered, long? dropped, long errors,
         IReadOnlyList<ErrorCount> errorReasons, long steadyOperations, LatencyHistogram latency, TimelineSecond[] timeline, IReadOnlyList<StepResult> steps)
     {
         Steps = steps;
         Offered = offered;
         Dropped = dropped;
         Window = window;
-        RampUp = rampUp;
+        SteadyTime = steadyTime;
         SteadyOperations = steadyOperations;
         Elapsed = elapsed;
         AbandonedWorkers = abandonedWorkers;
@@ -26,8 +27,10 @@ public sealed class LoadPhaseResult
     /// <summary>The measured window, as configured.</summary>
     public TimeSpan Window { get; }
 
-    /// <summary>The start of the window over which workers started; throughput is measured after it.</summary>
-    public TimeSpan RampUp { get; }
+    /// <summary>
+    /// How long the shape held its level, which throughput is measured over; the whole window when it never held.
+    /// </summary>
+    public TimeSpan SteadyTime { get; }
 
     /// <summary>From the start of the window until the last worker finished or was abandoned.</summary>
     public TimeSpan Elapsed { get; }
@@ -50,7 +53,7 @@ public sealed class LoadPhaseResult
     /// <summary>Calls, failed ones included.</summary>
     public long Operations { get; }
 
-    /// <summary>Calls that started after the ramp-up, failed ones included.</summary>
+    /// <summary>Calls that started while the shape held a level, failed ones included: see <see cref="SteadyTime"/>.</summary>
     public long SteadyOperations { get; }
 
     /// <summary>Calls that failed. They are counted, not timed.</summary>
@@ -75,16 +78,17 @@ public sealed class LoadPhaseResult
     /// </summary>
     public IReadOnlyList<StepResult> Steps { get; }
 
-    /// <summary>Operations per second across all workers after the ramp-up, failed calls included.</summary>
+    /// <summary>Operations per second across all workers while the shape held its level, failed calls included.</summary>
     /// <param name="operationsPerInvoke">Operations one call performs; at least 1.</param>
-    public double OperationsPerSecond(long operationsPerInvoke) => SteadyOperations * operationsPerInvoke / (Window - RampUp).TotalSeconds;
+    public double OperationsPerSecond(long operationsPerInvoke) => SteadyOperations * operationsPerInvoke / SteadyTime.TotalSeconds;
 
     internal static LoadPhaseResult Merge(WorkerRecorder[] recorders, string[]? userNames, int abandonedWorkers, long? offered, long? dropped, LoadProfile profile, TimeSpan elapsed)
     {
         var latency = Merge(recorders.Select(recorder => recorder.Latency));
         var seconds = (int)Math.Ceiling(profile.Duration.TotalSeconds);
         var timeline = Enumerable.Range(0, seconds).Select(second => SumOfSecond(recorders, second)).ToArray();
-        return new LoadPhaseResult(profile.Duration, profile.RampUp, elapsed, abandonedWorkers, offered, dropped, recorders.Sum(recorder => recorder.Errors),
+        var steadyTime = TimeSpan.FromSeconds(new LoadCurve(profile.Shape).SteadySpans().Sum(span => span.End - span.Start));
+        return new LoadPhaseResult(profile.Duration, steadyTime, elapsed, abandonedWorkers, offered, dropped, recorders.Sum(recorder => recorder.Errors),
             ErrorTally.Merge([.. recorders.Select(recorder => recorder.ErrorReasons)]), recorders.Sum(recorder => recorder.SteadyOperations), latency, timeline,
             MergeSteps(recorders, userNames));
     }

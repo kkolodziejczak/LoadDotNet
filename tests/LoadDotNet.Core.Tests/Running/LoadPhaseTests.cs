@@ -243,20 +243,13 @@ public class LoadPhaseTests
     {
         // The first 5,000 calls take 200 µs (the ramp's 1 s), the next ones 100 µs: 10,000 calls in the steady second.
         var costs = Enumerable.Repeat(TimeSpan.FromTicks(2_000), 5_000).Concat(Enumerable.Repeat(HundredMicroseconds, 10_000)).ToArray();
-        var profile = new LoadProfile(workers: 1, TimeSpan.FromSeconds(2)) { RampUp = TimeSpan.FromSeconds(1) };
+        var profile = new LoadProfile(1, LoadShape.Workers().RampTo(1, TimeSpan.FromSeconds(1)).Hold(TimeSpan.FromSeconds(1)));
 
         var result = new LoadPhase(new Calls(_time).TakingInTurn(costs), profile, _time).Run(TestContext.Current.CancellationToken);
 
         Assert.Equal(15_000, result.Operations);
         Assert.Equal(10_000, result.OperationsPerSecond(operationsPerInvoke: 1));
     }
-
-    [Theory]
-    [InlineData(-0.1)]
-    [InlineData(2)]
-    public void A_ramp_up_is_not_negative_and_ends_before_the_window(double seconds) =>
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new LoadProfile(1, TimeSpan.FromSeconds(2)) { RampUp = TimeSpan.FromSeconds(seconds) });
 
     [Fact]
     public void A_failure_of_one_worker_is_thrown_even_while_another_worker_is_stuck_in_a_call()
@@ -324,7 +317,7 @@ public class LoadPhaseTests
             bothInCalls.SignalAndWait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
             time.Advance(TimeSpan.FromSeconds(2));
         });
-        var profile = new LoadProfile(workers: 2, TimeSpan.FromSeconds(1)) { RampUp = TimeSpan.FromMilliseconds(30) };
+        var profile = new LoadProfile(2, LoadShape.Workers().RampTo(2, TimeSpan.FromMilliseconds(30)).Hold(TimeSpan.FromMilliseconds(970)));
 
         var result = new LoadPhase(workload, profile, time).Run(TestContext.Current.CancellationToken);
 
@@ -373,7 +366,7 @@ public class LoadPhaseTests
 
     /// <summary>4 workers, a 1 s ramp-up in a 2 s window: a worker starts every 250 ms.</summary>
     private void RunRamped(Workload workload) =>
-        new LoadPhase(workload, new LoadProfile(workers: 4, TimeSpan.FromSeconds(2)) { RampUp = TimeSpan.FromSeconds(1) }, _time)
+        new LoadPhase(workload, new LoadProfile(4, LoadShape.Workers().RampTo(4, TimeSpan.FromSeconds(1)).Hold(TimeSpan.FromSeconds(1))), _time)
             .Run(TestContext.Current.CancellationToken);
 
     /// <summary>

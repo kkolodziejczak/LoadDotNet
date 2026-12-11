@@ -230,7 +230,7 @@ public class LoadThresholdTests
     private static LoadPhaseResult Overloaded()
     {
         var time = ManualTime.Ticking(TimeSpan.FromTicks(10));
-        var profile = new LoadProfile(1, TimeSpan.FromSeconds(1)) { Rate = new ArrivalRate(1_000) };
+        var profile = new LoadProfile(1, LoadShape.Rate(1_000).Hold(TimeSpan.FromSeconds(1)));
         return new LoadPhase(new Calls(time).Taking(TimeSpan.FromMilliseconds(2)), profile, time).Run(TestContext.Current.CancellationToken);
     }
 

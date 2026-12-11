@@ -9,7 +9,7 @@ public static class LoadMetrics
     // mutation testing honest (a static initializer runs only once per test process).
     private static MeasuredMetric[] Catalog =>
     [
-        new(new("LoadDotNet.OpsPerSecond", "Ops/s", "Operations per second across all workers after the ramp-up, failed calls included", MetricUnit.PerSecond, true, 0),
+        new(new("LoadDotNet.OpsPerSecond", "Ops/s", "Operations per second across all workers while the load held its level, failed calls included", MetricUnit.PerSecond, true, 0),
             source => source.Result.OperationsPerSecond(source.OperationsPerInvoke)),
         Percentile("LoadDotNet.P50", "p50", "Median latency of one call under load", 50, 1),
         Percentile("LoadDotNet.P90", "p90", "90th percentile latency of one call under load", 90, 2),

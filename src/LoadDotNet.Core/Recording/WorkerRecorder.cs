@@ -7,7 +7,7 @@ namespace LoadDotNet.Core.Recording;
 internal sealed class WorkerRecorder
 {
     private readonly long _ticksPerSecond;
-    private readonly long _steadyFromTicks;
+    private readonly (long Start, long End)[] _steadySpans;
     private readonly long[] _operations;
     private readonly long[] _successes;
     private readonly long[] _successLatency;
@@ -15,11 +15,11 @@ internal sealed class WorkerRecorder
 
     /// <param name="seconds">Seconds of the window, rounded up: every call starts inside one of them.</param>
     /// <param name="ticksPerSecond">Frequency of the clock the start times come from.</param>
-    /// <param name="steadyFromTicks">When the ramp-up ends, in clock ticks from the start of the window.</param>
-    public WorkerRecorder(int seconds, long ticksPerSecond, long steadyFromTicks)
+    /// <param name="steadySpans">The spans throughput is measured over, in clock ticks from the start of the window.</param>
+    public WorkerRecorder(int seconds, long ticksPerSecond, (long Start, long End)[] steadySpans)
     {
         _ticksPerSecond = ticksPerSecond;
-        _steadyFromTicks = steadyFromTicks;
+        _steadySpans = steadySpans;
         _operations = new long[seconds];
         _successes = new long[seconds];
         _successLatency = new long[seconds];
@@ -31,7 +31,7 @@ internal sealed class WorkerRecorder
 
     public ErrorTally ErrorReasons { get; } = new();
 
-    /// <summary>Calls that started after the ramp-up, failed ones included.</summary>
+    /// <summary>Calls that started in a steady span, failed ones included.</summary>
     public long SteadyOperations { get; private set; }
 
     /// <param name="startedTicks">When the call started, in clock ticks from the start of the window.</param>
@@ -41,7 +41,7 @@ internal sealed class WorkerRecorder
     {
         var second = (int)(startedTicks / _ticksPerSecond);
         _operations[second]++;
-        if (startedTicks >= _steadyFromTicks) SteadyOperations++;
+        if (IsSteady(startedTicks)) SteadyOperations++;
         if (failure is not null)
         {
             Errors++;
@@ -51,6 +51,13 @@ internal sealed class WorkerRecorder
         _successes[second]++;
         _successLatency[second] += latencyNanoseconds;
         Latency.Record(latencyNanoseconds);
+    }
+
+    private bool IsSteady(long startedTicks)
+    {
+        foreach (var (start, end) in _steadySpans)
+            if (startedTicks >= start && startedTicks < end) return true;
+        return false;
     }
 
     /// <summary>The steps and visits recorded, in the order each was first seen.</summary>

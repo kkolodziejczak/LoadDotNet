@@ -66,8 +66,8 @@ public sealed class LoadPhase
         _nanosecondsPerTick = 1e9 / _time.TimestampFrequency;
         var seconds = (int)Math.Ceiling(profile.Duration.TotalSeconds);
         _arrivals = ArrivalModel.For(profile, _time);
-        var steadyFrom = Clock.Ticks(profile.RampUp, _time);
-        _recorders = Enumerable.Range(0, profile.Workers).Select(_ => new WorkerRecorder(seconds, _time.TimestampFrequency, steadyFrom)).ToArray();
+        var steadySpans = new LoadCurve(profile.Shape).SteadySpans().Select(span => (Clock.Ticks(span.Start, _time), Clock.Ticks(span.End, _time))).ToArray();
+        _recorders = Enumerable.Range(0, profile.Workers).Select(_ => new WorkerRecorder(seconds, _time.TimestampFrequency, steadySpans)).ToArray();
     }
 
     /// <summary>

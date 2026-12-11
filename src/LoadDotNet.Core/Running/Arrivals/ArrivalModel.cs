@@ -14,7 +14,7 @@ internal abstract class ArrivalModel
 
     /// <summary>Picks the model a profile asks for.</summary>
     public static ArrivalModel For(LoadProfile profile, TimeProvider time) =>
-        profile.Rate is { } rate ? new PacedArrivals(profile, rate, time) : new BackToBackArrivals(profile, time);
+        profile.Shape.IsOpen ? new PacedArrivals(profile, time) : new BackToBackArrivals(profile, time);
 
     /// <summary>The cursor of worker <paramref name="worker"/>; called once per worker, before the run.</summary>
     public abstract ArrivalCursor CursorFor(int worker);

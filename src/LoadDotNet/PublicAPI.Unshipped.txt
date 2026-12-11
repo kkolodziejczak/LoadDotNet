@@ -33,6 +33,8 @@ LoadDotNet.LoadProfileAttribute.Name.get -> string?
 LoadDotNet.LoadProfileAttribute.Name.set -> void
 LoadDotNet.LoadProfileAttribute.RampUpSeconds.get -> double
 LoadDotNet.LoadProfileAttribute.RampUpSeconds.set -> void
+LoadDotNet.LoadProfileAttribute.Shape.get -> string?
+LoadDotNet.LoadProfileAttribute.Shape.set -> void
 LoadDotNet.LoadProfileAttribute.TargetRps.get -> double
 LoadDotNet.LoadProfileAttribute.TargetRps.set -> void
 LoadDotNet.LoadProfileAttribute.WarmupSeconds.get -> double

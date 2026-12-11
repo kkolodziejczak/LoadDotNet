@@ -19,7 +19,7 @@ LoadDotNet adds seven columns in this order, and an eighth, `Top error`, when ca
 
 | Column | Meaning |
 |---|---|
-| `Ops/s` | Operations per second across all workers after the ramp-up, failed calls included. |
+| `Ops/s` | Operations per second across all workers after the ramp-up, or over the stages of a [shape](load-models.md#load-over-time-shapes) that hold a level, failed calls included. |
 | `p50` | Median latency of one successful call under load. |
 | `p90` | 90th percentile latency of one successful call under load. |
 | `p99` | 99th percentile latency of one successful call under load. |
